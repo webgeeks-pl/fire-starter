@@ -1,8 +1,15 @@
 {
-	"name": "@webgeeks/create-starter",
+	"name": "@webgeeks-pl/create-starter",
 	"version": "0.1.0",
 	"description": "Scaffold a complete repo: apps, secrets, hooks, CI, editor and AI setup.",
 	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/webgeeks-pl/fire-starter.git",
+		"directory": "starter"
+	},
+	"homepage": "https://github.com/webgeeks-pl/fire-starter#readme",
+	"bugs": "https://github.com/webgeeks-pl/fire-starter/issues",
 	"type": "module",
 	"bin": {
 		"create-starter": "./dist/index.js"
@@ -18,7 +25,8 @@
 		"dev": "node src/index.ts",
 		"build": "tsc -p tsconfig.build.json",
 		"typecheck": "tsc --noEmit",
-		"test": "vitest run"
+		"test": "vitest run",
+		"prepack": "tsc -p tsconfig.build.json"
 	},
 	"dependencies": {
 		"@clack/prompts": "^1.9.0",

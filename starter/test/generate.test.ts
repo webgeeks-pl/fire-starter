@@ -9,6 +9,22 @@ function answers(overrides: Partial<Answers> = {}): Answers {
 	return { ...defaultAnswers('demo-shop', env), ...overrides };
 }
 
+function reactApp(
+	styling: 'tailwind' | 'css',
+	uiLibrary: 'shadcn' | 'none',
+): Answers['apps'][number] {
+	return { kind: 'frontend', framework: 'react', name: 'web', options: { styling, uiLibrary } };
+}
+
+function aspnetApp(): Answers['apps'][number] {
+	return {
+		kind: 'backend',
+		framework: 'aspnet',
+		name: 'api',
+		options: { apiStyle: 'controllers', apiUi: 'scalar' },
+	};
+}
+
 const variants: Record<string, Answers> = {
 	'full example': answers(),
 	clean: answers({ content: 'clean' }),
@@ -34,6 +50,12 @@ const variants: Record<string, Answers> = {
 			},
 		],
 	}),
+	'react with shadcn/ui': answers({ apps: [reactApp('tailwind', 'shadcn'), aspnetApp()] }),
+	'react, plain CSS, clean': answers({
+		content: 'clean',
+		apps: [reactApp('css', 'none'), aspnetApp()],
+	}),
+	'react only': answers({ databases: [], apps: [reactApp('tailwind', 'none')] }),
 	'no extras': answers({
 		extras: { tests: false, hooks: false, ci: false, vscode: false, ai: false },
 	}),
@@ -107,6 +129,38 @@ describe('optional parts', () => {
 			'.githooks/pre-push',
 			'geek',
 		]);
+	});
+});
+
+describe('react', () => {
+	const withShadcn = generate(variants['react with shadcn/ui']!).render();
+	const plain = generate(variants['react, plain CSS, clean']!).render();
+	const alone = generate(variants['react only']!).render();
+
+	it('copies shadcn/ui components only when chosen', () => {
+		expect(withShadcn.has('web/src/components/ui/button.tsx')).toBe(true);
+		expect(withShadcn.get('web/package.json')).toContain('radix-ui');
+		expect(plain.has('web/src/components/ui/button.tsx')).toBe(false);
+		expect(plain.get('web/package.json')).not.toContain('tailwindcss');
+	});
+
+	it('uses the Angular parser only for Angular templates', () => {
+		expect(withShadcn.get('.prettierrc')).not.toContain('angular');
+	});
+
+	it('calls the API only when there is one', () => {
+		expect(withShadcn.has('web/src/app/api-client.ts')).toBe(true);
+		expect(alone.has('web/src/app/api-client.ts')).toBe(false);
+		expect(alone.get('web/vite.config.ts')).not.toContain('proxy');
+		expect(alone.get('web/package.json')).not.toContain('@tanstack/react-query');
+	});
+
+	it('lints .tsx files in the pre-commit hook', () => {
+		expect(withShadcn.get('.githooks/pre-commit.d/40-eslint-web')).toContain('ts|tsx');
+	});
+
+	it('leaves out the Angular MCP server', () => {
+		expect(withShadcn.get('.mcp.json')).not.toContain('angular-cli');
 	});
 });
 

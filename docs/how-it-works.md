@@ -28,7 +28,7 @@ generates a combination that was tested together.
 ## Testing
 
 ```sh
-pnpm --filter @webgeeks/create-starter test       # unit tests, seconds
+pnpm --filter @webgeeks-pl/create-starter test       # unit tests, seconds
 ```
 
 Before a release, generate the main variants into a temporary folder and run `just check` and `just test-e2e`

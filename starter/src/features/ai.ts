@@ -24,7 +24,7 @@ export function ai(ctx: Context): void {
 		}
 	}
 	if (web) {
-		project.copyTemplate(ctx.template('ai/angular'), '.', vars);
+		project.copyTemplate(ctx.template(`ai/${web.framework}`), '.', vars);
 		if (ctx.answers.extras.tests) {
 			project.copyTemplate(ctx.template('ai/e2e'), '.', vars);
 		}
@@ -56,7 +56,7 @@ export function ai(ctx: Context): void {
 	allow.push('Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)');
 
 	const mcpServers: Record<string, unknown> = {};
-	if (web) {
+	if (web?.framework === 'angular') {
 		mcpServers['angular-cli'] = {
 			command: 'pnpm',
 			args: ['--dir', web.name, 'exec', 'ng', 'mcp'],
@@ -96,7 +96,9 @@ function agents(ctx: Context): string {
 	const { answers } = ctx;
 	const layout: string[] = [];
 	for (const app of ctx.frontends) {
-		layout.push(`| \`${app.name}/\` | Angular app (port ${ctx.ports.get(app.name)}) |`);
+		layout.push(
+			`| \`${app.name}/\` | ${app.framework === 'angular' ? 'Angular' : 'React'} app (port ${ctx.ports.get(app.name)}) |`,
+		);
 	}
 	for (const app of ctx.backends) {
 		layout.push(
@@ -173,12 +175,21 @@ function verifySkill(ctx: Context): string {
 		);
 	}
 	for (const app of ctx.frontends) {
-		rows.push(
-			`| \`${app.name}/**/*.ts,html\` | \`cd ${app.name} && pnpm exec ng lint\`, then \`pnpm exec ng test --watch=false\` | Lint allows zero warnings |`,
-		);
-		rows.push(
-			`| ${app.name} routes, config or types | \`pnpm --filter ${app.name} build\` | Catches strict template errors |`,
-		);
+		if (app.framework === 'angular') {
+			rows.push(
+				`| \`${app.name}/**/*.ts,html\` | \`cd ${app.name} && pnpm exec ng lint\`, then \`pnpm exec ng test --watch=false\` | Lint allows zero warnings |`,
+			);
+			rows.push(
+				`| ${app.name} routes, config or types | \`pnpm --filter ${app.name} build\` | Catches strict template errors |`,
+			);
+		} else {
+			rows.push(
+				`| \`${app.name}/**/*.ts,tsx\` | \`pnpm --filter ${app.name} lint\`, then \`pnpm --filter ${app.name} test\` | Lint allows zero warnings |`,
+			);
+			rows.push(
+				`| ${app.name} routes, config or types | \`pnpm --filter ${app.name} build\` | Runs the type checker, which tests don't |`,
+			);
+		}
 	}
 	if (ctx.hasJs) {
 		rows.push('| Anything | `just fmt-check` | `just fmt` fixes it |');

@@ -45,7 +45,14 @@ export function root(ctx: Context): void {
 		]);
 		addPackageJson(ctx);
 		const tailwind = ctx.frontends.some((app) => app.options.styling === 'tailwind');
-		project.mergeJson('.prettierrc', prettierConfig(tailwind));
+		const angularApps = ctx.frontends.filter((app) => app.framework === 'angular');
+		project.mergeJson(
+			'.prettierrc',
+			prettierConfig(
+				tailwind,
+				angularApps.map((app) => app.name),
+			),
+		);
 		project.addFile(
 			'.prettierignore',
 			[
@@ -54,6 +61,8 @@ export function root(ctx: Context): void {
 				'**/.angular/',
 				'**/bin/',
 				'**/obj/',
+				// Written by geek secrets sync on each machine, and ignored by git.
+				'**/public/config.json',
 				...(ctx.contract
 					? ['libs/api-client/openapi.json', 'libs/api-client/src/schema.ts']
 					: []),
@@ -105,7 +114,8 @@ function addPackageJson(ctx: Context): void {
 	);
 }
 
-function prettierConfig(tailwind: boolean): Record<string, unknown> {
+// Angular templates need Prettier's Angular parser; other HTML (like Vite's index.html) is plain HTML.
+function prettierConfig(tailwind: boolean, angularDirs: string[]): Record<string, unknown> {
 	return {
 		printWidth: 100,
 		tabWidth: 4,
@@ -115,7 +125,10 @@ function prettierConfig(tailwind: boolean): Record<string, unknown> {
 		endOfLine: 'lf',
 		...(tailwind ? { plugins: ['prettier-plugin-tailwindcss'] } : {}),
 		overrides: [
-			{ files: '*.html', options: { parser: 'angular' } },
+			...angularDirs.map((dir) => ({
+				files: `${dir}/**/*.html`,
+				options: { parser: 'angular' },
+			})),
 			{ files: '*.md', options: { proseWrap: 'preserve' } },
 			{ files: ['*.yml', '*.yaml'], options: { useTabs: false, tabWidth: 2 } },
 		],

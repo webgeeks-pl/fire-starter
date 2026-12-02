@@ -7,6 +7,12 @@ export type AngularOptions = {
 	i18n: 'none';
 };
 
+// shadcn/ui is built on Tailwind, so it's only offered with Tailwind.
+export type ReactOptions = {
+	styling: 'tailwind' | 'css';
+	uiLibrary: 'shadcn' | 'none';
+};
+
 export type AspnetOptions = {
 	apiStyle: 'controllers' | 'minimal';
 	apiUi: 'scalar' | 'swagger';
@@ -19,6 +25,15 @@ export type AngularApp = {
 	options: AngularOptions;
 };
 
+export type ReactApp = {
+	kind: 'frontend';
+	framework: 'react';
+	name: string;
+	options: ReactOptions;
+};
+
+export type FrontendApp = AngularApp | ReactApp;
+
 export type AspnetApp = {
 	kind: 'backend';
 	framework: 'aspnet';
@@ -26,7 +41,7 @@ export type AspnetApp = {
 	options: AspnetOptions;
 };
 
-export type App = AngularApp | AspnetApp;
+export type App = FrontendApp | AspnetApp;
 export type FrameworkId = App['framework'];
 export type AppKind = App['kind'];
 

@@ -1,0 +1,32 @@
+name: Release starter
+
+# Push a tag like starter-v0.1.0 matching starter/package.json. npm trusted publishing authenticates this workflow,
+# so there's no npm token to store or leak, and every version carries provenance linking it to its commit.
+on:
+  push:
+    tags: ['starter-v*']
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - name: Check the tag matches the package version
+        run: test "${GITHUB_REF_NAME#starter-v}" = "$(node -p "require('./starter/package.json').version")"
+      - run: pnpm --filter @webgeeks-pl/create-starter typecheck
+      - run: pnpm --filter @webgeeks-pl/create-starter test
+      - name: Publish
+        working-directory: starter
+        run: npm publish --access public --provenance

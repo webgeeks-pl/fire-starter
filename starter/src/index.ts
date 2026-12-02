@@ -25,7 +25,7 @@ import { generate } from './generate.ts';
 import type { Answers } from './model.ts';
 import { validateProjectName } from './naming.ts';
 
-const help = `Usage: pnpm create @webgeeks/starter [name] [options]
+const help = `Usage: pnpm create @webgeeks-pl/starter [name] [options]
 
 Options:
   --yes             Use the defaults for everything that isn't given
@@ -231,7 +231,7 @@ function nonInteractiveAnswers(
 	const fromFile = file ? (JSON.parse(readFileSync(file, 'utf8')) as Partial<Answers>) : {};
 	const finalName = name ?? fromFile.name;
 	if (!finalName) {
-		throw new Error('Give the project a name: pnpm create @webgeeks/starter my-app --yes');
+		throw new Error('Give the project a name: pnpm create @webgeeks-pl/starter my-app --yes');
 	}
 	const defaults = defaultAnswers(finalName, env);
 	return {

@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AngularApp, Answers, AspnetApp } from './model.ts';
+import type { Answers, AspnetApp, FrontendApp } from './model.ts';
 import { toPascalCase, toSnakeCase } from './naming.ts';
 import { Project, type Vars } from './project.ts';
 
@@ -11,7 +11,7 @@ export type Context = {
 	answers: Answers;
 	project: Project;
 	vars: Vars;
-	frontends: AngularApp[];
+	frontends: FrontendApp[];
 	backends: AspnetApp[];
 	hasJs: boolean;
 	hasCsharp: boolean;
@@ -29,7 +29,7 @@ export type Context = {
 };
 
 export function createContext(answers: Answers): Context {
-	const frontends = answers.apps.filter((app): app is AngularApp => app.kind === 'frontend');
+	const frontends = answers.apps.filter((app): app is FrontendApp => app.kind === 'frontend');
 	const backends = answers.apps.filter((app): app is AspnetApp => app.kind === 'backend');
 	const pascal = toPascalCase(answers.name);
 

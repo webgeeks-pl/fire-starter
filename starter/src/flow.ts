@@ -11,6 +11,7 @@ import {
 	defaultBranches,
 	defaultExtras,
 	type Extras,
+	type ReactApp,
 } from './model.ts';
 import { validateAppName, validateProjectName } from './naming.ts';
 
@@ -76,12 +77,17 @@ const angularDefaults: AngularApp['options'] = {
 	rendering: 'spa',
 	i18n: 'none',
 };
+const reactDefaults: ReactApp['options'] = { styling: 'tailwind', uiLibrary: 'shadcn' };
 const aspnetDefaults: AspnetApp['options'] = { apiStyle: 'controllers', apiUi: 'scalar' };
 
 export function describeApp(app: App): string {
 	if (app.framework === 'angular') {
 		const styling = { tailwind: 'Tailwind', css: 'CSS', scss: 'SCSS' }[app.options.styling];
 		return `Angular · ${styling}`;
+	}
+	if (app.framework === 'react') {
+		const styling = app.options.styling === 'tailwind' ? 'Tailwind' : 'CSS';
+		return `React (Vite) · ${styling}${app.options.uiLibrary === 'shadcn' ? ' · shadcn/ui' : ''}`;
 	}
 	const style = app.options.apiStyle === 'controllers' ? 'Controllers' : 'Minimal APIs';
 	const ui = app.options.apiUi === 'scalar' ? 'Scalar' : 'Swagger UI';
@@ -101,6 +107,37 @@ async function customizeAngular(options: AngularApp['options']): Promise<Angular
 		}),
 	);
 	return { ...options, styling };
+}
+
+async function customizeReact(options: ReactApp['options']): Promise<ReactApp['options']> {
+	const styling = await ask(
+		p.select({
+			message: 'Styling',
+			initialValue: options.styling,
+			options: [
+				{ value: 'tailwind' as const, label: 'Tailwind CSS' },
+				{ value: 'css' as const, label: 'Plain CSS' },
+			],
+		}),
+	);
+	if (styling === 'css') {
+		return { styling, uiLibrary: 'none' };
+	}
+	const uiLibrary = await ask(
+		p.select({
+			message: 'Components',
+			initialValue: options.uiLibrary,
+			options: [
+				{
+					value: 'shadcn' as const,
+					label: 'shadcn/ui',
+					hint: 'accessible components copied into your code, yours to change',
+				},
+				{ value: 'none' as const, label: 'None' },
+			],
+		}),
+	);
+	return { styling, uiLibrary };
 }
 
 async function customizeAspnet(options: AspnetApp['options']): Promise<AspnetApp['options']> {
@@ -145,7 +182,7 @@ async function askApp(apps: App[], existing?: App): Promise<App> {
 					? ('backend' as const)
 					: ('frontend' as const),
 				options: [
-					{ value: 'frontend' as const, label: 'Frontend', hint: 'Angular' },
+					{ value: 'frontend' as const, label: 'Frontend', hint: 'Angular, React' },
 					{ value: 'backend' as const, label: 'Backend', hint: 'ASP.NET (C#)' },
 				],
 			}),
@@ -164,20 +201,42 @@ async function askApp(apps: App[], existing?: App): Promise<App> {
 		}),
 	);
 
-	let app: App =
-		kind === 'frontend'
-			? {
-					kind,
-					framework: 'angular',
-					name,
-					options: existing?.kind === 'frontend' ? existing.options : angularDefaults,
-				}
-			: {
-					kind,
-					framework: 'aspnet',
-					name,
-					options: existing?.kind === 'backend' ? existing.options : aspnetDefaults,
-				};
+	let app: App;
+	if (kind === 'frontend') {
+		const framework = await ask(
+			p.select({
+				message: 'Framework',
+				initialValue: (existing?.framework === 'react' ? 'react' : 'angular') as
+					'angular' | 'react',
+				options: [
+					{ value: 'angular' as const, label: 'Angular' },
+					{ value: 'react' as const, label: 'React', hint: 'single-page app with Vite' },
+				],
+			}),
+		);
+		app =
+			framework === 'angular'
+				? {
+						kind,
+						framework,
+						name,
+						options:
+							existing?.framework === 'angular' ? existing.options : angularDefaults,
+					}
+				: {
+						kind,
+						framework,
+						name,
+						options: existing?.framework === 'react' ? existing.options : reactDefaults,
+					};
+	} else {
+		app = {
+			kind,
+			framework: 'aspnet',
+			name,
+			options: existing?.framework === 'aspnet' ? existing.options : aspnetDefaults,
+		};
+	}
 
 	const choice = await ask(
 		p.select({
@@ -189,10 +248,13 @@ async function askApp(apps: App[], existing?: App): Promise<App> {
 		}),
 	);
 	if (choice === 'customize') {
-		app =
-			app.framework === 'angular'
-				? { ...app, options: await customizeAngular(app.options) }
-				: { ...app, options: await customizeAspnet(app.options) };
+		if (app.framework === 'angular') {
+			app = { ...app, options: await customizeAngular(app.options) };
+		} else if (app.framework === 'react') {
+			app = { ...app, options: await customizeReact(app.options) };
+		} else {
+			app = { ...app, options: await customizeAspnet(app.options) };
+		}
 	}
 	return app;
 }

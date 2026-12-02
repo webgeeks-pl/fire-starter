@@ -25,8 +25,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec prettier --check .
-      - run: pnpm --filter @webgeeks/create-starter typecheck
-      - run: pnpm --filter @webgeeks/create-starter test
+      - run: pnpm --filter @webgeeks-pl/create-starter typecheck
+      - run: pnpm --filter @webgeeks-pl/create-starter test
 
   geek:
     runs-on: ubuntu-latest

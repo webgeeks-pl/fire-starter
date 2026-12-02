@@ -14,8 +14,11 @@ function vscode(ctx: Context): void {
 	if (ctx.hasJs) {
 		recommendations.push('esbenp.prettier-vscode', 'dbaeumer.vscode-eslint', 'vitest.explorer');
 	}
+	if (ctx.frontends.some((app) => app.framework === 'angular')) {
+		recommendations.push('angular.ng-template');
+	}
 	if (ctx.frontends.length > 0) {
-		recommendations.push('angular.ng-template', 'firefox-devtools.vscode-firefox-debug');
+		recommendations.push('firefox-devtools.vscode-firefox-debug');
 	}
 	if (ctx.frontends.some((app) => app.options.styling === 'tailwind')) {
 		recommendations.push('bradlc.vscode-tailwindcss');

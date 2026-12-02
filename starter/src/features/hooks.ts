@@ -11,7 +11,10 @@ export function hooks(ctx: Context): void {
 	if (ctx.hasJs) {
 		project.addFile('.githooks/pre-commit.d/30-prettier', prettierCheck());
 		for (const app of ctx.frontends) {
-			project.addFile(`.githooks/pre-commit.d/40-eslint-${app.name}`, eslintCheck(app.name));
+			project.addFile(
+				`.githooks/pre-commit.d/40-eslint-${app.name}`,
+				eslintCheck(app.name, app.framework === 'angular' ? 'ts|html' : 'ts|tsx'),
+			);
 		}
 	}
 	if (ctx.contract) {
@@ -84,8 +87,8 @@ fi
 `;
 }
 
-function eslintCheck(dir: string): string {
-	return `files=$(printf '%s\\n' "$STAGED_FILES" | grep -E '^${dir}/.+\\.(ts|html)$')
+function eslintCheck(dir: string, extensions: string): string {
+	return `files=$(printf '%s\\n' "$STAGED_FILES" | grep -E '^${dir}/.+\\.(${extensions})$')
 [ -z "$files" ] && exit 0
 if [ ! -d ${dir}/node_modules ]; then
 	red "ESLint can't run yet: install packages first with  just install"

@@ -1,14 +1,25 @@
 # Using the starter
 
 ```sh
-pnpm create @webgeeks/starter            # asks everything
-pnpm create @webgeeks/starter my-app -y  # defaults: Angular + ASP.NET + PostgreSQL, with an example
+pnpm create @webgeeks-pl/starter            # asks everything
+pnpm create @webgeeks-pl/starter my-app -y  # defaults: Angular + ASP.NET + PostgreSQL, with an example
 ```
 
 It asks for a name, whether to start with an example or clean, then your apps one at a time. Two or more apps
 make a monorepo; there's no separate question for it. Each app shows its defaults on one line: take them, or
 choose **Customize** to change them. Then databases, extras, and GitHub. The summary at the end lets you edit any
 answer before anything is created.
+
+## What it can make
+
+|          | Choices                                                                                        |
+| -------- | ---------------------------------------------------------------------------------------------- |
+| Frontend | Angular (Tailwind, CSS or SCSS) · React with Vite (Tailwind with or without shadcn/ui, or CSS) |
+| Backend  | ASP.NET (controllers or minimal APIs; Scalar or Swagger UI)                                    |
+| Database | PostgreSQL                                                                                     |
+
+A frontend and a backend together get a typed API contract between them. The example is a small
+Products feature on both sides; it needs a backend with a database, so without one the apps start clean.
 
 ## What you need
 

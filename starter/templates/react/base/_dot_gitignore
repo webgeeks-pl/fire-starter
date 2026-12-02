@@ -1,0 +1,7 @@
+/dist
+/coverage
+/playwright-report
+/test-results
+
+# Written by `geek secrets sync`, different on every machine and environment.
+/public/config.json

@@ -1,4 +1,5 @@
 import type { Context } from '../context.ts';
+import type { ReactApp } from '../model.ts';
 
 type Doc = { file: string; title: string; summary: string; body: string };
 
@@ -120,8 +121,13 @@ function dailyWork(ctx: Context): Doc {
 	if (ctx.hasDatabase && ctx.hasCsharp) {
 		rows.push('| `just migration-add Name` | Add a database migration |');
 	}
-	if (ctx.frontends.length > 0) {
+	if (ctx.frontends.some((app) => app.framework === 'angular')) {
 		rows.push('| `just ng generate …` | Any Angular CLI command |');
+	}
+	if (
+		ctx.frontends.some((app) => app.framework === 'react' && app.options.uiLibrary === 'shadcn')
+	) {
+		rows.push('| `just shadcn add dialog` | Add shadcn/ui components |');
 	}
 
 	return {
@@ -226,6 +232,9 @@ The API refuses to start without a connection string, with a message that says h
 
 function web(ctx: Context): Doc {
 	const app = ctx.frontends[0]!;
+	if (app.framework === 'react') {
+		return reactWeb(ctx, app);
+	}
 	return {
 		file: 'web.md',
 		title: 'The web app',
@@ -254,6 +263,62 @@ Requests to \`/api\` go to the API: locally through \`proxy.conf.json\`, so ther
 `
 		: ''
 }`,
+	};
+}
+
+function reactWeb(ctx: Context, app: ReactApp): Doc {
+	const shadcn = app.options.uiLibrary === 'shadcn';
+	return {
+		file: 'web.md',
+		title: 'The web app',
+		summary: `the React app in ${app.name}/`,
+		body: `
+A React single-page app built with Vite, routed with React Router. Code lives in \`${app.name}/src/\`:
+
+| Folder | What goes there |
+|---|---|
+| \`app/features/\` | One folder per feature, each page lazily loaded by its route in \`app/app.tsx\` |
+| \`app/\` | App-wide code: the router, runtime config${ctx.contract ? ', the API client' : ''} |${
+			shadcn
+				? `
+| \`components/ui/\` | [shadcn/ui](https://ui.shadcn.com) components. They're your code: change them freely |`
+				: ''
+		}
+
+## Runtime config
+
+Settings come from \`/config.json\` when the app starts, not from the build. The same build can then go to every
+environment. Locally \`just secrets-sync\` writes the file; \`public/config.example.json\` lists the keys.
+Everything in it reaches the browser, so it's for URLs and flags, never secrets.
+${
+	ctx.contract
+		? `
+## Calling the API
+
+Requests to \`/api\` go to the API: locally through Vite's proxy, so there's no CORS to configure. Use \`api\` from
+\`app/api-client.ts\`, which checks every path and body against [the contract](contract.md), inside
+[TanStack Query](https://tanstack.com/query) hooks, which handle loading, errors and caching:
+
+\`\`\`tsx
+const orders = useQuery({
+	queryKey: ['orders'],
+	queryFn: async () => (await api.GET('/api/orders')).data ?? [],
+});
+\`\`\`
+
+A failed call throws an \`ApiError\` carrying the API's problem details, including validation errors per field.
+`
+		: ''
+}${
+			shadcn
+				? `
+## Components
+
+Add more with \`just shadcn add dialog\` (any name from the shadcn/ui site). Colors and radius are CSS variables in
+\`src/styles.css\`: restyle the app there, not in each component.
+`
+				: ''
+		}`,
 	};
 }
 
@@ -332,7 +397,11 @@ ${ctx.hasDatabase ? "\nDocker must be running. If it isn't, the tests say so ins
 	if (ctx.frontends.length > 0) {
 		parts.push(`## Frontend tests
 
-Vitest, through \`ng test\`. Put \`thing.spec.ts\` next to \`thing.ts\`.
+${
+	ctx.frontends[0]!.framework === 'angular'
+		? 'Vitest, through \`ng test\`. Put \`thing.spec.ts\` next to \`thing.ts\`.'
+		: 'Vitest with Testing Library. Put \`thing.test.tsx\` next to \`thing.tsx\`, and query the page the way a user\nsees it (\`getByRole\`, \`getByLabelText\`).'
+}
 
 ## End-to-end tests
 
