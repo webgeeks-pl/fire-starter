@@ -62,7 +62,7 @@ function ciWorkflow(ctx: Context): string {
 			: '';
 	let yaml = `name: CI
 
-# Pull requests only: branches are protected, so every change arrives through one.
+# Pull requests only, to save Actions minutes: staging and production change only through promotion pull requests.
 on:
   pull_request:
     branches: [${branches}]

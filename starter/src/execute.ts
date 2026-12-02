@@ -157,6 +157,21 @@ async function createGitHubRepo(answers: Answers, target: string, report: Report
 		'--remote',
 		'origin',
 	]);
+	// New repositories can start with Actions off, and workflows pushed while it's off are never registered.
+	await gh(
+		'Turning on GitHub Actions',
+		[
+			'api',
+			'-X',
+			'PUT',
+			`repos/${slug}/actions/permissions`,
+			'-F',
+			'enabled=true',
+			'-f',
+			'allowed_actions=all',
+		],
+		true,
+	);
 	report.step('Pushing branches');
 	// --no-verify: the pre-push hook blocks protected branches, and creating them is the one push that must happen.
 	const push = await run('git', ['push', '--no-verify', '-u', 'origin', ...answers.branches], {

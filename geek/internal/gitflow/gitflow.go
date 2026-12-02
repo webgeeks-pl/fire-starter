@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/webgeeks-pl/fire-starter/geek/internal/project"
 	"github.com/webgeeks-pl/fire-starter/geek/internal/run"
@@ -134,8 +135,14 @@ func Promote(p *project.Project, target string) error {
 	}
 
 	ui.Info("Waiting for CI…")
-	out, err := run.Output(p.Root, "gh", "pr", "checks", number, "--watch", "--fail-fast")
-	if err != nil && !strings.Contains(out, "no checks reported") {
+	out, err := waitForChecks(p, number)
+	if strings.Contains(out, "no checks reported") {
+		// Expected for docs-only changes, which CI skips; otherwise a sign that CI isn't running at all.
+		ui.Warn("No CI checks ran for this pull request.")
+		if !ui.Confirm("Merge without CI?", false) {
+			return ui.Errorf("Not merged. The pull request stays open: %s", number)
+		}
+	} else if err != nil {
 		return ui.Errorf("CI didn't pass, so nothing was merged:\n%s", out)
 	}
 	if out, err := run.Output(p.Root, "gh", "pr", "merge", number, "--merge"); err != nil {
@@ -144,4 +151,20 @@ func Promote(p *project.Project, target string) error {
 	_, _ = git(p, "fetch", "-q", "origin")
 	ui.Ok("%s is promoted to %s.", source, target)
 	return nil
+}
+
+// waitForChecks gives GitHub time to create the checks: right after a pull request opens there are none yet, which
+// would otherwise look the same as CI not running.
+func waitForChecks(p *project.Project, number string) (string, error) {
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		out, err := run.Output(p.Root, "gh", "pr", "checks", number)
+		if !strings.Contains(out, "no checks reported") || time.Now().After(deadline) {
+			if strings.Contains(out, "no checks reported") {
+				return out, err
+			}
+			return run.Output(p.Root, "gh", "pr", "checks", number, "--watch", "--fail-fast")
+		}
+		time.Sleep(5 * time.Second)
+	}
 }
