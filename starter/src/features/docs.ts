@@ -1,5 +1,5 @@
 import type { Context } from '../context.ts';
-import type { ReactApp } from '../model.ts';
+import type { NextApp, ReactApp } from '../model.ts';
 
 type Doc = { file: string; title: string; summary: string; body: string };
 
@@ -178,7 +178,9 @@ and nobody else can, including GitHub.
 | Change or add one | \`just secrets-edit <app>\` (apps: ${apps}) |
 | See who has access | \`just secrets-members\` |
 
-\`secrets-sync\` puts each value where its app reads it:${ctx.hasCsharp ? '\n\n- .NET apps: [User Secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets), outside the repo.' : ''}${ctx.frontends.length > 0 ? '\n- Frontends: `public/config.json`, ignored by git.' : ''}${ctx.hasDatabase ? '\n- Docker: `.env`, ignored by git.' : ''}
+\`secrets-sync\` puts each value where its app reads it:
+
+${secretDestinations(ctx).join('\n')}
 
 ## Adding a teammate
 
@@ -234,6 +236,9 @@ function web(ctx: Context): Doc {
 	const app = ctx.frontends[0]!;
 	if (app.framework === 'react') {
 		return reactWeb(ctx, app);
+	}
+	if (app.framework === 'next') {
+		return nextWeb(ctx, app);
 	}
 	return {
 		file: 'web.md',
@@ -320,6 +325,81 @@ Add more with \`just shadcn add dialog\` (any name from the shadcn/ui site). Col
 				: ''
 		}`,
 	};
+}
+
+function nextWeb(ctx: Context, app: NextApp): Doc {
+	const shadcn = app.options.uiLibrary === 'shadcn';
+	return {
+		file: 'web.md',
+		title: 'The web app',
+		summary: `the Next.js app in ${app.name}/`,
+		body: `
+A Next.js app using the App Router. Pages render on the server and send finished HTML; only components marked
+\`'use client'\` run in the browser. Code lives in \`${app.name}/src/\`:
+
+| Folder | What goes there |
+|---|---|
+| \`app/\` | One folder per route, with its \`page.tsx\` and the components only it uses |
+| \`lib/\` | Shared code${ctx.contract ? ': the API client and helpers' : ''} |${
+			shadcn
+				? `
+| \`components/ui/\` | [shadcn/ui](https://ui.shadcn.com) components. They're your code: change them freely |`
+				: ''
+		}
+
+## Settings
+
+Environment variables. \`.env.example\` lists them; \`just secrets-sync\` writes \`.env.local\` from team-secrets.
+They stay on the server unless the name starts with \`NEXT_PUBLIC_\`, which builds them into browser code: never
+give a secret that prefix.
+${
+	ctx.contract
+		? `
+## Calling the API
+
+Use \`api\` from \`lib/api-client.ts\`, which checks every path and body against [the contract](contract.md). In a
+page (a server component) just await it:
+
+\`\`\`tsx
+const orders = (await api.GET('/api/orders')).data ?? [];
+\`\`\`
+
+On the server it calls the API at \`API_URL\`. In the browser it calls \`/api\` on the same site, which
+\`next.config.ts\` forwards to the API, so there's no CORS. Pages showing data that changes need
+\`export const dynamic = 'force-dynamic'\`; after a change, \`router.refresh()\` re-renders them.
+`
+		: ''
+}${
+			shadcn
+				? `
+## Components
+
+Add more with \`just shadcn add dialog\` (any name from the shadcn/ui site). Colors and radius are CSS variables in
+\`src/app/globals.css\`: restyle the app there, not in each component.
+`
+				: ''
+		}`,
+	};
+}
+
+function secretDestinations(ctx: Context): string[] {
+	const lines: string[] = [];
+	if (ctx.hasCsharp) {
+		lines.push(
+			'- .NET apps: [User Secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets), outside the repo.',
+		);
+	}
+	for (const app of ctx.frontends) {
+		lines.push(
+			app.framework === 'next'
+				? `- ${app.name}: \`${app.name}/.env.local\`, ignored by git.`
+				: `- ${app.name}: \`${app.name}/public/config.json\`, ignored by git.`,
+		);
+	}
+	if (ctx.hasDatabase) {
+		lines.push('- Docker: `.env`, ignored by git.');
+	}
+	return lines;
 }
 
 function contract(ctx: Context): Doc {

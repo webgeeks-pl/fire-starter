@@ -85,9 +85,10 @@ export function describeApp(app: App): string {
 		const styling = { tailwind: 'Tailwind', css: 'CSS', scss: 'SCSS' }[app.options.styling];
 		return `Angular · ${styling}`;
 	}
-	if (app.framework === 'react') {
+	if (app.framework === 'react' || app.framework === 'next') {
 		const styling = app.options.styling === 'tailwind' ? 'Tailwind' : 'CSS';
-		return `React (Vite) · ${styling}${app.options.uiLibrary === 'shadcn' ? ' · shadcn/ui' : ''}`;
+		const name = app.framework === 'react' ? 'React (Vite)' : 'Next.js';
+		return `${name} · ${styling}${app.options.uiLibrary === 'shadcn' ? ' · shadcn/ui' : ''}`;
 	}
 	const style = app.options.apiStyle === 'controllers' ? 'Controllers' : 'Minimal APIs';
 	const ui = app.options.apiUi === 'scalar' ? 'Scalar' : 'Swagger UI';
@@ -182,7 +183,11 @@ async function askApp(apps: App[], existing?: App): Promise<App> {
 					? ('backend' as const)
 					: ('frontend' as const),
 				options: [
-					{ value: 'frontend' as const, label: 'Frontend', hint: 'Angular, React' },
+					{
+						value: 'frontend' as const,
+						label: 'Frontend',
+						hint: 'Angular, React, Next.js',
+					},
 					{ value: 'backend' as const, label: 'Backend', hint: 'ASP.NET (C#)' },
 				],
 			}),
@@ -206,11 +211,16 @@ async function askApp(apps: App[], existing?: App): Promise<App> {
 		const framework = await ask(
 			p.select({
 				message: 'Framework',
-				initialValue: (existing?.framework === 'react' ? 'react' : 'angular') as
-					'angular' | 'react',
+				initialValue: (existing?.kind === 'frontend' ? existing.framework : 'angular') as
+					'angular' | 'react' | 'next',
 				options: [
 					{ value: 'angular' as const, label: 'Angular' },
 					{ value: 'react' as const, label: 'React', hint: 'single-page app with Vite' },
+					{
+						value: 'next' as const,
+						label: 'Next.js',
+						hint: 'React rendered on the server',
+					},
 				],
 			}),
 		);
@@ -227,7 +237,10 @@ async function askApp(apps: App[], existing?: App): Promise<App> {
 						kind,
 						framework,
 						name,
-						options: existing?.framework === 'react' ? existing.options : reactDefaults,
+						options:
+							existing?.framework === 'react' || existing?.framework === 'next'
+								? existing.options
+								: reactDefaults,
 					};
 	} else {
 		app = {
@@ -250,7 +263,7 @@ async function askApp(apps: App[], existing?: App): Promise<App> {
 	if (choice === 'customize') {
 		if (app.framework === 'angular') {
 			app = { ...app, options: await customizeAngular(app.options) };
-		} else if (app.framework === 'react') {
+		} else if (app.framework === 'react' || app.framework === 'next') {
 			app = { ...app, options: await customizeReact(app.options) };
 		} else {
 			app = { ...app, options: await customizeAspnet(app.options) };

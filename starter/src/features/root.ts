@@ -59,6 +59,7 @@ export function root(ctx: Context): void {
 				'pnpm-lock.yaml',
 				'**/dist/',
 				'**/.angular/',
+				'**/.next/',
 				'**/bin/',
 				'**/obj/',
 				// Written by geek secrets sync on each machine, and ignored by git.

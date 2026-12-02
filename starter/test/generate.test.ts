@@ -12,8 +12,9 @@ function answers(overrides: Partial<Answers> = {}): Answers {
 function reactApp(
 	styling: 'tailwind' | 'css',
 	uiLibrary: 'shadcn' | 'none',
+	framework: 'react' | 'next' = 'react',
 ): Answers['apps'][number] {
-	return { kind: 'frontend', framework: 'react', name: 'web', options: { styling, uiLibrary } };
+	return { kind: 'frontend', framework, name: 'web', options: { styling, uiLibrary } };
 }
 
 function aspnetApp(): Answers['apps'][number] {
@@ -56,6 +57,13 @@ const variants: Record<string, Answers> = {
 		apps: [reactApp('css', 'none'), aspnetApp()],
 	}),
 	'react only': answers({ databases: [], apps: [reactApp('tailwind', 'none')] }),
+	'next.js with shadcn/ui': answers({
+		apps: [reactApp('tailwind', 'shadcn', 'next'), aspnetApp()],
+	}),
+	'next.js, plain CSS, alone': answers({
+		databases: [],
+		apps: [reactApp('css', 'none', 'next')],
+	}),
 	'no extras': answers({
 		extras: { tests: false, hooks: false, ci: false, vscode: false, ai: false },
 	}),
@@ -161,6 +169,37 @@ describe('react', () => {
 
 	it('leaves out the Angular MCP server', () => {
 		expect(withShadcn.get('.mcp.json')).not.toContain('angular-cli');
+	});
+});
+
+describe('next.js', () => {
+	const full = generate(variants['next.js with shadcn/ui']!).render();
+	const alone = generate(variants['next.js, plain CSS, alone']!).render();
+
+	it('syncs settings to .env.local instead of config.json', () => {
+		const geek = JSON.parse(full.get('geek.json')!) as {
+			secrets: { targets: Record<string, unknown> };
+		};
+		expect(geek.secrets.targets['web']).toMatchObject({
+			type: 'dotenv',
+			path: 'web/.env.local',
+		});
+		expect(full.has('web/public/config.example.json')).toBe(false);
+		expect(full.get('.github/workflows/ci.yml')).not.toContain('config.json');
+	});
+
+	it('forwards /api to the API only when there is one', () => {
+		expect(full.get('web/next.config.ts')).toContain('rewrites');
+		expect(alone.get('web/next.config.ts')).not.toContain('rewrites');
+	});
+
+	it('starts the dev server, not the production one', () => {
+		expect(full.get('geek.json')).toContain('pnpm --filter web dev');
+		expect(full.get('web/playwright.config.ts')).toContain("command: 'pnpm dev'");
+	});
+
+	it('marks shadcn/ui for server components', () => {
+		expect(JSON.parse(full.get('web/components.json')!)).toMatchObject({ rsc: true });
 	});
 });
 

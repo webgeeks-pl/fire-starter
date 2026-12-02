@@ -32,7 +32,14 @@ export type ReactApp = {
 	options: ReactOptions;
 };
 
-export type FrontendApp = AngularApp | ReactApp;
+export type NextApp = {
+	kind: 'frontend';
+	framework: 'next';
+	name: string;
+	options: ReactOptions;
+};
+
+export type FrontendApp = AngularApp | ReactApp | NextApp;
 
 export type AspnetApp = {
 	kind: 'backend';

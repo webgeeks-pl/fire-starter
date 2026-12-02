@@ -2,7 +2,7 @@ import type { Context } from '../context.ts';
 import type { ReactApp } from '../model.ts';
 import { toPascalCase } from '../naming.ts';
 import { node } from '../versions.ts';
-import { addE2e, hasExample, sortKeys } from './frontend.ts';
+import { addE2e, hasExample, shadcnComponentsJson, sortKeys } from './frontend.ts';
 
 export function react(ctx: Context): void {
 	for (const app of ctx.frontends) {
@@ -26,6 +26,7 @@ function addApp(ctx: Context, app: ReactApp): void {
 	project.copyTemplate(ctx.template('react/base'), dir, vars);
 	if (shadcn) {
 		project.copyTemplate(ctx.template('react/shadcn'), dir, vars);
+		project.mergeJson(`${dir}/components.json`, shadcnComponentsJson(false, 'src/styles.css'));
 	}
 	if (ctx.contract) {
 		project.copyTemplate(ctx.template('react/contract'), dir, vars);
@@ -77,7 +78,7 @@ function addApp(ctx: Context, app: ReactApp): void {
 	}
 }
 
-function globalStyles(app: ReactApp): string {
+export function globalStyles(app: { options: ReactApp['options'] }): string {
 	if (app.options.uiLibrary === 'shadcn') {
 		return shadcnTheme;
 	}
@@ -337,7 +338,7 @@ function packageJson(ctx: Context, app: ReactApp): Record<string, unknown> {
 
 // shadcn/ui's neutral theme: components read these variables, so restyling the app means editing them, not every
 // component.
-const shadcnTheme = `@import 'tailwindcss';
+export const shadcnTheme = `@import 'tailwindcss';
 @import 'tw-animate-css';
 
 @custom-variant dark (&:is(.dark *));

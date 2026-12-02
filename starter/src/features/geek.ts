@@ -1,5 +1,6 @@
 import type { Context } from '../context.ts';
 import { geek as geekVersion } from '../versions.ts';
+import { devScript, usesConfigJson } from './frontend.ts';
 
 export function geek(ctx: Context): void {
 	const { project, answers } = ctx;
@@ -15,11 +16,17 @@ export function geek(ctx: Context): void {
 		};
 	}
 	for (const app of ctx.frontends) {
-		targets[app.name] = {
-			type: 'json',
-			path: `${app.name}/public/config.json`,
-			example: `${app.name}/public/config.example.json`,
-		};
+		targets[app.name] = usesConfigJson(app)
+			? {
+					type: 'json',
+					path: `${app.name}/public/config.json`,
+					example: `${app.name}/public/config.example.json`,
+				}
+			: {
+					type: 'dotenv',
+					path: `${app.name}/.env.local`,
+					example: `${app.name}/.env.example`,
+				};
 	}
 	if (ctx.hasDatabase) {
 		targets['compose'] = { type: 'dotenv', path: '.env', example: '.env.example' };
@@ -44,7 +51,7 @@ export function geek(ctx: Context): void {
 	for (const app of ctx.frontends) {
 		dev.push({
 			name: app.name,
-			run: `pnpm --filter ${app.name} start`,
+			run: `pnpm --filter ${app.name} ${devScript(app)}`,
 			ready: `http://localhost:${ctx.ports.get(app.name)}`,
 		});
 	}

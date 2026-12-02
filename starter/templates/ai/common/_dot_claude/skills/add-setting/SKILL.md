@@ -17,6 +17,7 @@ Settings live in three places, and all three must agree:
      so a missing value fails at startup, not on the first request.
    - Angular: add the field to `AppConfig` in `src/app/core/app-config.ts`.
    - React: add the field to `AppConfig` in `src/app/config.ts`.
+   - Next.js: add the variable to `.env.example`; read it with `process.env` on the server only.
 
 Anything in a frontend is public: everything in `config.json` ships to every browser. Secrets stay on the server.
 

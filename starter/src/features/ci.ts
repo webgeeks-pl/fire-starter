@@ -1,5 +1,6 @@
 import type { Context } from '../context.ts';
 import { images } from '../versions.ts';
+import { usesConfigJson } from './frontend.ts';
 
 // Pinned to commit SHAs: a tag can be moved to different code, a SHA can't.
 const actions = {
@@ -114,8 +115,7 @@ ${setupSteps(ctx, '      ')}
     timeout-minutes: 20${dbEnv}
     steps:
 ${setupSteps(ctx, '      ')}
-      - run: cp ${web.name}/public/config.example.json ${web.name}/public/config.json
-      - name: Cache the Playwright browser
+${usesConfigJson(web) ? `      - run: cp ${web.name}/public/config.example.json ${web.name}/public/config.json\n` : ''}      - name: Cache the Playwright browser
         id: playwright-cache
         uses: ${actions.cache}
         with:

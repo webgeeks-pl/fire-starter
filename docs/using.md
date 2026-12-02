@@ -12,11 +12,11 @@ answer before anything is created.
 
 ## What it can make
 
-|          | Choices                                                                                        |
-| -------- | ---------------------------------------------------------------------------------------------- |
-| Frontend | Angular (Tailwind, CSS or SCSS) · React with Vite (Tailwind with or without shadcn/ui, or CSS) |
-| Backend  | ASP.NET (controllers or minimal APIs; Scalar or Swagger UI)                                    |
-| Database | PostgreSQL                                                                                     |
+|          | Choices                                                                                                   |
+| -------- | --------------------------------------------------------------------------------------------------------- |
+| Frontend | Angular (Tailwind, CSS or SCSS) · React with Vite or Next.js (Tailwind with or without shadcn/ui, or CSS) |
+| Backend  | ASP.NET (controllers or minimal APIs; Scalar or Swagger UI)                                               |
+| Database | PostgreSQL                                                                                                |
 
 A frontend and a backend together get a typed API contract between them. The example is a small
 Products feature on both sides; it needs a backend with a database, so without one the apps start clean.

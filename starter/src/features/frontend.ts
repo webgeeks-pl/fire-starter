@@ -6,6 +6,35 @@ export function hasExample(ctx: Context): boolean {
 	return ctx.answers.content === 'example' && ctx.contract && ctx.hasDatabase;
 }
 
+/** The package.json script that runs the dev server. In Next.js, `start` means the production server. */
+export function devScript(app: FrontendApp): string {
+	return app.framework === 'next' ? 'dev' : 'start';
+}
+
+/** Single-page apps read settings from /config.json at runtime; Next.js reads environment variables on the server. */
+export function usesConfigJson(app: FrontendApp): boolean {
+	return app.framework !== 'next';
+}
+
+/** Lets `pnpm dlx shadcn add` drop new components where the existing ones are. */
+export function shadcnComponentsJson(rsc: boolean, css: string): Record<string, unknown> {
+	return {
+		$schema: 'https://ui.shadcn.com/schema.json',
+		style: 'new-york',
+		rsc,
+		tsx: true,
+		tailwind: { config: '', css, baseColor: 'neutral', cssVariables: true },
+		iconLibrary: 'lucide',
+		aliases: {
+			components: '@/components',
+			utils: '@/lib/utils',
+			ui: '@/components/ui',
+			lib: '@/lib',
+			hooks: '@/hooks',
+		},
+	};
+}
+
 export function sortKeys(record: Record<string, string>): Record<string, string> {
 	return Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
 }
@@ -24,7 +53,7 @@ export function addE2e(ctx: Context, app: FrontendApp): void {
 			timeout: 120_000,
 		},`,
 		`		{
-			command: 'pnpm start',
+			command: 'pnpm ${devScript(app)}',
 			url: 'http://localhost:${port}',
 			reuseExistingServer: !process.env['CI'],
 			timeout: 120_000,

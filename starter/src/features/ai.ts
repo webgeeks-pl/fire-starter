@@ -97,7 +97,7 @@ function agents(ctx: Context): string {
 	const layout: string[] = [];
 	for (const app of ctx.frontends) {
 		layout.push(
-			`| \`${app.name}/\` | ${app.framework === 'angular' ? 'Angular' : 'React'} app (port ${ctx.ports.get(app.name)}) |`,
+			`| \`${app.name}/\` | ${{ angular: 'Angular', react: 'React', next: 'Next.js' }[app.framework]} app (port ${ctx.ports.get(app.name)}) |`,
 		);
 	}
 	for (const app of ctx.backends) {

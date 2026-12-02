@@ -1,6 +1,7 @@
 import { createContext } from './context.ts';
 import { ai } from './features/ai.ts';
 import { angular } from './features/angular.ts';
+import { next } from './features/next.ts';
 import { react } from './features/react.ts';
 import { aspnet } from './features/aspnet.ts';
 import { ci } from './features/ci.ts';
@@ -24,6 +25,7 @@ const features = [
 	contract,
 	angular,
 	react,
+	next,
 	hooks,
 	ci,
 	editors,

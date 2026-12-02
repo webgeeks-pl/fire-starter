@@ -1,0 +1,10 @@
+/.next
+/out
+/coverage
+/playwright-report
+/test-results
+next-env.d.ts
+*.tsbuildinfo
+
+# Written by `geek secrets sync`, different on every machine and environment.
+.env.local

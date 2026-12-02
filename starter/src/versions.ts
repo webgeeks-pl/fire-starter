@@ -59,6 +59,9 @@ export const node = {
 	radixUi: '^1.8.1',
 	lucideReact: '^1.86.0',
 	twAnimateCss: '^1.4.0',
+	next: '^16.5.0',
+	nextEslint: '^16.5.0',
+	nodeTypes: '^24.0.0',
 } as const;
 
 export const images = {
