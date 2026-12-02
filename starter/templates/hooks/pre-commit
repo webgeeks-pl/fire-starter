@@ -1,0 +1,25 @@
+#!/bin/sh
+# Runs every check in pre-commit.d/ and reports all failures at once, so one commit attempt shows everything to fix.
+# Plain POSIX sh: the same on Linux, macOS and Git for Windows, whatever your own shell is.
+
+hooks_dir=$(dirname "$0")
+. "$hooks_dir/config"
+
+# Shared with the checks: staged files, one per line, without renames' old names.
+STAGED_FILES=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR)
+export STAGED_FILES
+
+red() { printf '\n\033[31m%s\033[0m\n' "$1"; }
+
+fail=0
+for check in "$hooks_dir"/pre-commit.d/*; do
+	[ -f "$check" ] || continue
+	# Sourced in a subshell: checks see config and helpers, but can't change each other's state.
+	( . "$check" ) || fail=1
+done
+
+if [ $fail -ne 0 ]; then
+	echo
+	echo "Commit blocked. Emergency bypass: git commit --no-verify"
+fi
+exit $fail

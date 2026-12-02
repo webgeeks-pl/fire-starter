@@ -1,0 +1,415 @@
+import * as p from '@clack/prompts';
+import pc from 'picocolors';
+import type { UserConfig } from './config.ts';
+import {
+	type AngularApp,
+	type Answers,
+	type App,
+	type AspnetApp,
+	type Content,
+	type Database,
+	defaultBranches,
+	defaultExtras,
+	type Extras,
+} from './model.ts';
+import { validateAppName, validateProjectName } from './naming.ts';
+
+export class Cancelled extends Error {}
+
+/** Turns clack's cancel symbol (Ctrl+C, Esc) into an exception, so every prompt doesn't need its own check. */
+async function ask<T>(prompt: Promise<T>): Promise<Exclude<T, symbol>> {
+	const value = await prompt;
+	if (p.isCancel(value)) {
+		throw new Cancelled();
+	}
+	return value as Exclude<T, symbol>;
+}
+
+export type FlowEnvironment = {
+	config: UserConfig;
+	/** Returns a problem with the name (folder exists, repository exists…), or undefined when it's free. */
+	checkName: (name: string) => Promise<string | undefined>;
+	/** The personal GitHub account gh is logged in with, if any. */
+	ghUser?: string;
+	initialName?: string;
+};
+
+export async function askName(env: FlowEnvironment, initial?: string): Promise<string> {
+	for (;;) {
+		const name = await ask(
+			p.text({
+				message: 'Project name',
+				placeholder: 'my-app',
+				initialValue: initial,
+				validate: (value) => validateProjectName(value ?? ''),
+			}),
+		);
+		const problem = await env.checkName(name);
+		if (!problem) {
+			return name;
+		}
+		p.log.warn(problem);
+		initial = name;
+	}
+}
+
+async function askContent(initial: Content): Promise<Content> {
+	return ask(
+		p.select<Content>({
+			message: 'Start with',
+			initialValue: initial,
+			options: [
+				{
+					value: 'example',
+					label: 'An example',
+					hint: 'a small working feature to learn from, easy to delete',
+				},
+				{ value: 'clean', label: 'Clean', hint: 'just the skeleton' },
+			],
+		}),
+	);
+}
+
+const angularDefaults: AngularApp['options'] = {
+	styling: 'tailwind',
+	uiLibrary: 'none',
+	rendering: 'spa',
+	i18n: 'none',
+};
+const aspnetDefaults: AspnetApp['options'] = { apiStyle: 'controllers', apiUi: 'scalar' };
+
+export function describeApp(app: App): string {
+	if (app.framework === 'angular') {
+		const styling = { tailwind: 'Tailwind', css: 'CSS', scss: 'SCSS' }[app.options.styling];
+		return `Angular · ${styling}`;
+	}
+	const style = app.options.apiStyle === 'controllers' ? 'Controllers' : 'Minimal APIs';
+	const ui = app.options.apiUi === 'scalar' ? 'Scalar' : 'Swagger UI';
+	return `ASP.NET · ${style} · ${ui}`;
+}
+
+async function customizeAngular(options: AngularApp['options']): Promise<AngularApp['options']> {
+	const styling = await ask(
+		p.select({
+			message: 'Styling',
+			initialValue: options.styling,
+			options: [
+				{ value: 'tailwind' as const, label: 'Tailwind CSS' },
+				{ value: 'css' as const, label: 'Plain CSS' },
+				{ value: 'scss' as const, label: 'SCSS' },
+			],
+		}),
+	);
+	return { ...options, styling };
+}
+
+async function customizeAspnet(options: AspnetApp['options']): Promise<AspnetApp['options']> {
+	const apiStyle = await ask(
+		p.select({
+			message: 'Endpoints',
+			initialValue: options.apiStyle,
+			options: [
+				{
+					value: 'controllers' as const,
+					label: 'Controllers',
+					hint: 'classes with attributes, the classic style',
+				},
+				{
+					value: 'minimal' as const,
+					label: 'Minimal APIs',
+					hint: 'endpoints mapped in code, less ceremony',
+				},
+			],
+		}),
+	);
+	const apiUi = await ask(
+		p.select({
+			message: 'API explorer',
+			initialValue: options.apiUi,
+			options: [
+				{ value: 'scalar' as const, label: 'Scalar' },
+				{ value: 'swagger' as const, label: 'Swagger UI' },
+			],
+		}),
+	);
+	return { apiStyle, apiUi };
+}
+
+async function askApp(apps: App[], existing?: App): Promise<App> {
+	const kind =
+		existing?.kind ??
+		(await ask(
+			p.select({
+				message: apps.length === 0 ? 'First app' : 'Next app',
+				initialValue: apps.some((app) => app.kind === 'frontend')
+					? ('backend' as const)
+					: ('frontend' as const),
+				options: [
+					{ value: 'frontend' as const, label: 'Frontend', hint: 'Angular' },
+					{ value: 'backend' as const, label: 'Backend', hint: 'ASP.NET (C#)' },
+				],
+			}),
+		));
+	const taken = apps.filter((app) => app !== existing).map((app) => app.name);
+	const base = kind === 'frontend' ? 'web' : 'api';
+	let suggestion = base;
+	for (let i = 2; taken.includes(suggestion); i++) {
+		suggestion = `${base}-${i}`;
+	}
+	const name = await ask(
+		p.text({
+			message: 'Folder name',
+			initialValue: existing?.name ?? suggestion,
+			validate: (value) => validateAppName(value ?? '', taken),
+		}),
+	);
+
+	let app: App =
+		kind === 'frontend'
+			? {
+					kind,
+					framework: 'angular',
+					name,
+					options: existing?.kind === 'frontend' ? existing.options : angularDefaults,
+				}
+			: {
+					kind,
+					framework: 'aspnet',
+					name,
+					options: existing?.kind === 'backend' ? existing.options : aspnetDefaults,
+				};
+
+	const choice = await ask(
+		p.select({
+			message: `${name}: ${describeApp(app)}`,
+			options: [
+				{ value: 'ok', label: 'Looks good' },
+				{ value: 'customize', label: 'Customize' },
+			],
+		}),
+	);
+	if (choice === 'customize') {
+		app =
+			app.framework === 'angular'
+				? { ...app, options: await customizeAngular(app.options) }
+				: { ...app, options: await customizeAspnet(app.options) };
+	}
+	return app;
+}
+
+async function askApps(): Promise<App[]> {
+	const apps: App[] = [];
+	for (;;) {
+		apps.push(await askApp(apps));
+		const hasBoth =
+			apps.some((app) => app.kind === 'frontend') &&
+			apps.some((app) => app.kind === 'backend');
+		const more = await ask(p.confirm({ message: 'Add another app?', initialValue: !hasBoth }));
+		if (!more) {
+			return apps;
+		}
+	}
+}
+
+async function askDatabases(apps: App[], initial: Database[]): Promise<Database[]> {
+	if (!apps.some((app) => app.kind === 'backend')) {
+		return [];
+	}
+	return ask(
+		p.multiselect<Database>({
+			message: 'Databases (space to toggle; none is fine)',
+			initialValues: initial,
+			required: false,
+			options: [{ value: 'postgres', label: 'PostgreSQL' }],
+		}),
+	);
+}
+
+const extraLabels: Record<keyof Extras, { label: string; hint: string }> = {
+	tests: { label: 'Tests', hint: 'API tests with a real database, unit tests, Playwright' },
+	hooks: {
+		label: 'Git hooks',
+		hint: 'commit format, secrets and lint checks before each commit',
+	},
+	ci: { label: 'CI', hint: 'GitHub Actions on pull requests, weekly vulnerability check' },
+	vscode: {
+		label: 'Editor setup',
+		hint: 'VS Code and Rider: extensions, debugging, run configs',
+	},
+	ai: { label: 'AI tooling', hint: 'AGENTS.md, Claude Code skills, hooks and MCP servers' },
+};
+
+async function askExtras(initial: Extras): Promise<Extras> {
+	const keys = Object.keys(extraLabels) as (keyof Extras)[];
+	const chosen = await ask(
+		p.multiselect<keyof Extras>({
+			message: 'Extras',
+			initialValues: keys.filter((key) => initial[key]),
+			required: false,
+			options: keys.map((key) => ({ value: key, ...extraLabels[key] })),
+		}),
+	);
+	return Object.fromEntries(keys.map((key) => [key, chosen.includes(key)])) as Extras;
+}
+
+async function askGitHub(
+	env: FlowEnvironment,
+	current: Answers['github'],
+): Promise<Answers['github']> {
+	const owner = env.config.github?.owner ?? env.ghUser;
+	if (!owner) {
+		p.log.info(
+			"GitHub: skipped, because gh isn't logged in. Run gh auth login, then push the repository yourself.",
+		);
+		return { create: false, collaborators: [] };
+	}
+	const create = await ask(
+		p.confirm({
+			message: `Create a private repository ${pc.cyan(`${owner}/…`)} on GitHub?`,
+			initialValue: current.create,
+		}),
+	);
+	return { ...current, create, owner };
+}
+
+export async function askCollaborators(): Promise<string[]> {
+	const value = await ask(
+		p.text({
+			message: 'GitHub users to invite to new repositories (comma-separated, asked once)',
+			placeholder: 'friend-one, friend-two',
+			defaultValue: '',
+		}),
+	);
+	return value
+		.split(',')
+		.map((user) => user.trim())
+		.filter(Boolean);
+}
+
+export function defaultAnswers(name: string, env: FlowEnvironment): Answers {
+	const collaborators = [...(env.config.github?.collaborators ?? [])];
+	if (env.ghUser && !collaborators.includes(env.ghUser)) {
+		collaborators.push(env.ghUser);
+	}
+	return {
+		name,
+		content: 'example',
+		apps: [
+			{ kind: 'frontend', framework: 'angular', name: 'web', options: angularDefaults },
+			{ kind: 'backend', framework: 'aspnet', name: 'api', options: aspnetDefaults },
+		],
+		databases: ['postgres'],
+		auth: 'none',
+		extras: { ...defaultExtras },
+		packageManager: 'pnpm',
+		branches: [...defaultBranches],
+		github: {
+			create: Boolean(env.config.github?.owner ?? env.ghUser),
+			owner: env.config.github?.owner ?? env.ghUser,
+			collaborators,
+		},
+		secrets: { repoUrl: env.config.secrets?.repoUrl },
+	};
+}
+
+export function summary(answers: Answers): string {
+	const extras = (Object.keys(answers.extras) as (keyof Extras)[])
+		.filter((key) => answers.extras[key])
+		.map((key) => extraLabels[key].label);
+	const lines = [
+		['Project', answers.name],
+		['Start with', answers.content === 'example' ? 'An example' : 'Clean'],
+		...answers.apps.map((app) => [`${app.name}/`, describeApp(app)]),
+		['Database', answers.databases.length > 0 ? 'PostgreSQL' : 'None'],
+		['Extras', extras.length > 0 ? extras.join(', ') : 'None'],
+		['Branches', answers.branches.join(' → ')],
+		[
+			'GitHub',
+			answers.github.create && answers.github.owner
+				? `${answers.github.owner}/${answers.name} (private)${answers.github.collaborators.length > 0 ? `, inviting ${answers.github.collaborators.join(', ')}` : ''}`
+				: 'Not now',
+		],
+		['Secrets', 'Dev secrets (a random database password) go to team-secrets'],
+	];
+	const width = Math.max(...lines.map(([label]) => label!.length));
+	return lines.map(([label, value]) => `${pc.dim(label!.padEnd(width))}  ${value}`).join('\n');
+}
+
+export async function runFlow(env: FlowEnvironment): Promise<Answers> {
+	const name = await askName(env, env.initialName);
+	const answers = defaultAnswers(name, env);
+	answers.content = await askContent(answers.content);
+	answers.apps = await askApps();
+	answers.databases = await askDatabases(answers.apps, answers.databases);
+	answers.extras = await askExtras(answers.extras);
+	answers.github = await askGitHub(env, answers.github);
+
+	for (;;) {
+		p.note(summary(answers), 'Summary');
+		const choice = await ask(
+			p.select({
+				message: 'Create it?',
+				options: [
+					{ value: 'yes', label: 'Yes' },
+					{ value: 'edit', label: 'Edit something' },
+					{ value: 'cancel', label: 'Cancel' },
+				],
+			}),
+		);
+		if (choice === 'yes') {
+			return answers;
+		}
+		if (choice === 'cancel') {
+			throw new Cancelled();
+		}
+		await edit(env, answers);
+	}
+}
+
+async function edit(env: FlowEnvironment, answers: Answers): Promise<void> {
+	const section = await ask(
+		p.select({
+			message: 'What do you want to change?',
+			options: [
+				{ value: 'name', label: 'Project name' },
+				{ value: 'content', label: 'Start with' },
+				...answers.apps.map((app, index) => ({
+					value: `app:${index}`,
+					label: `App ${app.name}/`,
+				})),
+				{ value: 'add', label: 'Add an app' },
+				...(answers.apps.length > 1 ? [{ value: 'remove', label: 'Remove an app' }] : []),
+				{ value: 'databases', label: 'Databases' },
+				{ value: 'extras', label: 'Extras' },
+				{ value: 'github', label: 'GitHub' },
+			],
+		}),
+	);
+	if (section === 'name') {
+		answers.name = await askName(env, answers.name);
+	} else if (section === 'content') {
+		answers.content = await askContent(answers.content);
+	} else if (section.startsWith('app:')) {
+		const index = Number(section.slice(4));
+		answers.apps[index] = await askApp(answers.apps, answers.apps[index]);
+	} else if (section === 'add') {
+		answers.apps.push(await askApp(answers.apps));
+	} else if (section === 'remove') {
+		const name = await ask(
+			p.select({
+				message: 'Remove which app?',
+				options: answers.apps.map((app) => ({ value: app.name, label: app.name })),
+			}),
+		);
+		answers.apps = answers.apps.filter((app) => app.name !== name);
+	} else if (section === 'databases') {
+		answers.databases = await askDatabases(answers.apps, answers.databases);
+	} else if (section === 'extras') {
+		answers.extras = await askExtras(answers.extras);
+	} else if (section === 'github') {
+		answers.github = await askGitHub(env, answers.github);
+	}
+	if (!answers.apps.some((app) => app.kind === 'backend')) {
+		answers.databases = [];
+	}
+}

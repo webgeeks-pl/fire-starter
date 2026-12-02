@@ -1,0 +1,259 @@
+#!/usr/bin/env node
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import * as p from '@clack/prompts';
+import pc from 'picocolors';
+import {
+	configPath,
+	mergeConfig,
+	readUserConfig,
+	saveUserConfig,
+	type UserConfig,
+} from './config.ts';
+import { execute, run, StepFailed } from './execute.ts';
+import {
+	askCollaborators,
+	Cancelled,
+	defaultAnswers,
+	type FlowEnvironment,
+	runFlow,
+	summary,
+} from './flow.ts';
+import { generate } from './generate.ts';
+import type { Answers } from './model.ts';
+import { validateProjectName } from './naming.ts';
+
+const help = `Usage: pnpm create @webgeeks/starter [name] [options]
+
+Options:
+  --yes             Use the defaults for everything that isn't given
+  --config <file>   Read answers from a JSON file (see docs) instead of asking
+  --preset <git>    Use a team preset repository for collaborators, secrets and other settings
+  --dry-run         Show what would be created, without writing anything
+  -h, --help        Show this help
+`;
+
+async function main(): Promise<void> {
+	const { values, positionals } = parseArgs({
+		allowPositionals: true,
+		options: {
+			yes: { type: 'boolean', short: 'y' },
+			config: { type: 'string' },
+			preset: { type: 'string' },
+			'dry-run': { type: 'boolean' },
+			help: { type: 'boolean', short: 'h' },
+		},
+	});
+	if (values.help) {
+		process.stdout.write(help);
+		return;
+	}
+	const interactive = !values.yes && !values.config;
+
+	p.intro(pc.bgYellow(pc.black(' webgeeks starter ')));
+	await preflight();
+
+	let config = readUserConfig();
+	if (values.preset) {
+		config = mergeConfig(config, await readPreset(values.preset));
+	}
+	if (interactive && config.github?.collaborators === undefined) {
+		const collaborators = await askCollaborators();
+		config = { ...config, github: { ...config.github, collaborators } };
+		saveUserConfig({
+			...readUserConfig(),
+			github: { ...readUserConfig().github, collaborators },
+		});
+		p.log.info(`Saved to ${pc.dim(configPath())}; you won't be asked again.`);
+	}
+
+	const ghUser = await githubUser();
+	const env: FlowEnvironment = {
+		config,
+		ghUser,
+		initialName: positionals[0],
+		checkName: (name) => checkName(name, config, ghUser),
+	};
+
+	let answers: Answers;
+	if (interactive) {
+		answers = await runFlow(env);
+	} else {
+		answers = nonInteractiveAnswers(env, positionals[0], values.config);
+		const problem = validateProjectName(answers.name) ?? (await env.checkName(answers.name));
+		if (problem) {
+			throw new Error(problem);
+		}
+		p.note(summary(answers), 'Creating');
+	}
+
+	const target = resolve(answers.name);
+	const project = generate(answers);
+
+	if (values['dry-run']) {
+		const files = [...project.render().keys()];
+		p.note(files.join('\n'), `${files.length} files`);
+		p.note(
+			project.commands
+				.map((command) => `${command.label}: ${command.command} ${command.args.join(' ')}`)
+				.join('\n'),
+			'Then it would run',
+		);
+		p.outro('Dry run: nothing was written.');
+		return;
+	}
+
+	// Checked again: minutes may have passed since the name was entered.
+	const problem = await env.checkName(answers.name);
+	if (problem) {
+		throw new Error(problem);
+	}
+
+	const spin = p.spinner();
+	// Spinners redraw the line; in CI logs and pipes that turns into hundreds of repeated lines.
+	const reporter = process.stdout.isTTY
+		? {
+				step: (label: string) => spin.start(label),
+				done: (label: string) => spin.stop(label),
+				warn: (message: string) => {
+					spin.stop(pc.yellow('Skipped'));
+					p.log.warn(message);
+				},
+			}
+		: {
+				step: () => {},
+				done: (label: string) => p.log.step(label),
+				warn: (message: string) => p.log.warn(message),
+			};
+	await execute(project, answers, target, reporter);
+
+	const web = answers.apps.find((app) => app.kind === 'frontend');
+	p.note(
+		[
+			`cd ${answers.name}`,
+			'just dev',
+			...(web ? [pc.dim('then open http://localhost:4200')] : []),
+			'',
+			pc.dim('Teammates start with docs/getting-started.md.'),
+		].join('\n'),
+		'Next',
+	);
+	p.outro(`${answers.name} is ready.`);
+}
+
+async function preflight(): Promise<void> {
+	const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
+	if (major < 22 || (major === 22 && minor < 18)) {
+		throw new Error(
+			`Node ${process.versions.node} is too old; the starter needs 22.18 or newer.`,
+		);
+	}
+	const tools = [
+		{ name: 'git', args: ['--version'], need: 'required' },
+		{ name: 'pnpm', args: ['--version'], need: 'for JavaScript apps (corepack enable)' },
+		{ name: 'dotnet', args: ['--version'], need: 'for C# apps' },
+		{ name: 'docker', args: ['--version'], need: 'for databases and API tests' },
+		{ name: 'just', args: ['--version'], need: 'to run the project afterwards' },
+	];
+	const results = await Promise.all(tools.map((tool) => run(tool.name, tool.args)));
+	const missing = tools.filter((_, index) => results[index]!.code !== 0);
+	if (missing.some((tool) => tool.name === 'git')) {
+		throw new Error(
+			'git is required. Install it from https://git-scm.com and run the starter again.',
+		);
+	}
+	for (const tool of missing) {
+		p.log.warn(`${tool.name} wasn't found: needed ${tool.need}.`);
+	}
+}
+
+async function githubUser(): Promise<string | undefined> {
+	const result = await run('gh', ['api', 'user', '--jq', '.login']);
+	return result.code === 0 ? result.output.trim() : undefined;
+}
+
+async function checkName(
+	name: string,
+	config: UserConfig,
+	ghUser: string | undefined,
+): Promise<string | undefined> {
+	const target = resolve(name);
+	if (existsSync(target) && readdirSync(target).length > 0) {
+		return `The folder ${name}/ already exists here and isn't empty.`;
+	}
+	const owner = config.github?.owner ?? ghUser;
+	if (owner) {
+		const token = await run('gh', ['auth', 'token', '--user', owner]);
+		const env = token.code === 0 ? { GH_TOKEN: token.output.trim() } : {};
+		const repo = await run('gh', ['repo', 'view', `${owner}/${name}`, '--json', 'name'], {
+			env,
+		});
+		if (repo.code === 0) {
+			return `GitHub already has a repository ${owner}/${name}.`;
+		}
+	}
+	if (existsSync(join(teamSecretsClone(), name))) {
+		return `team-secrets already has a project called ${name}.`;
+	}
+	return undefined;
+}
+
+function teamSecretsClone(): string {
+	const cache =
+		process.platform === 'win32'
+			? (process.env['LOCALAPPDATA'] ?? join(homedir(), 'AppData', 'Local'))
+			: process.platform === 'darwin'
+				? join(homedir(), 'Library', 'Caches')
+				: (process.env['XDG_CACHE_HOME'] ?? join(homedir(), '.cache'));
+	return join(cache, 'webgeeks', 'team-secrets');
+}
+
+async function readPreset(url: string): Promise<UserConfig> {
+	const dir = mkdtempSync(join(tmpdir(), 'starter-preset-'));
+	try {
+		const clone = await run('git', ['clone', '--depth', '1', '-q', url, dir]);
+		if (clone.code !== 0) {
+			throw new Error(`Couldn't clone the preset ${url}:\n${clone.output.trim()}`);
+		}
+		return JSON.parse(readFileSync(join(dir, 'starter.json'), 'utf8')) as UserConfig;
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+function nonInteractiveAnswers(
+	env: FlowEnvironment,
+	name: string | undefined,
+	file: string | undefined,
+): Answers {
+	const fromFile = file ? (JSON.parse(readFileSync(file, 'utf8')) as Partial<Answers>) : {};
+	const finalName = name ?? fromFile.name;
+	if (!finalName) {
+		throw new Error('Give the project a name: pnpm create @webgeeks/starter my-app --yes');
+	}
+	const defaults = defaultAnswers(finalName, env);
+	return {
+		...defaults,
+		...fromFile,
+		name: finalName,
+		extras: { ...defaults.extras, ...fromFile.extras },
+		github: { ...defaults.github, ...fromFile.github },
+		secrets: { ...defaults.secrets, ...fromFile.secrets },
+	};
+}
+
+main().catch((error: unknown) => {
+	if (error instanceof Cancelled) {
+		p.cancel('Cancelled. Nothing was created.');
+		process.exit(1);
+	}
+	if (error instanceof StepFailed) {
+		p.log.error(`${error.label} failed:\n${error.output}`);
+		p.cancel('Stopped. What was created so far is still there, so you can look at it.');
+		process.exit(1);
+	}
+	p.cancel((error as Error).message);
+	process.exit(1);
+});

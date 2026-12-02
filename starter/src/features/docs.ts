@@ -1,0 +1,509 @@
+import type { Context } from '../context.ts';
+
+type Doc = { file: string; title: string; summary: string; body: string };
+
+export function docs(ctx: Context): void {
+	const pages = [
+		gettingStarted(ctx),
+		dailyWork(ctx),
+		secrets(ctx),
+		ctx.hasCsharp && api(ctx),
+		ctx.frontends.length > 0 && web(ctx),
+		ctx.contract && contract(ctx),
+		ctx.hasDatabase && database(ctx),
+		ctx.answers.extras.tests && testing(ctx),
+		gitWorkflow(ctx),
+		ctx.answers.extras.ci && ci(ctx),
+	].filter((page): page is Doc => Boolean(page));
+
+	for (const page of pages) {
+		ctx.project.addFile(`docs/${page.file}`, `# ${page.title}\n\n${page.body.trim()}\n`);
+	}
+
+	const decisions = adrs(ctx);
+	decisions.forEach((decision, index) => {
+		const number = String(index + 1).padStart(4, '0');
+		ctx.project.addFile(
+			`docs/decisions/${number}-${decision.slug}.md`,
+			decision.text.trim() + '\n',
+		);
+	});
+
+	ctx.project.addFile(
+		'docs/README.md',
+		`# ${ctx.answers.name} docs
+
+New here? Read [Getting started](getting-started.md), then [Daily work](daily-work.md). The rest is for when you need it.
+
+${pages.map((page) => `- [${page.title}](${page.file}): ${page.summary}`).join('\n')}
+- [Decisions](decisions/): why things are the way they are. Add one when you make a choice that someone will later ask about.
+`,
+	);
+}
+
+function gettingStarted(ctx: Context): Doc {
+	const tools = [
+		'- [Git](https://git-scm.com)',
+		'- [just](https://just.systems), version 1.44 or newer',
+	];
+	if (ctx.hasCsharp) {
+		tools.push('- [.NET 10 SDK](https://dotnet.microsoft.com/download)');
+	}
+	if (ctx.hasJs) {
+		tools.push(
+			'- [Node 24.15 or newer](https://nodejs.org), then `corepack enable` once, which provides the right pnpm',
+		);
+	}
+	if (ctx.hasDatabase || (ctx.hasCsharp && ctx.answers.extras.tests)) {
+		tools.push(
+			'- [Docker](https://docs.docker.com/get-docker/) (or Podman with the Docker CLI)',
+		);
+	}
+	const web = ctx.frontends[0];
+	const open = web
+		? `\n\nOpen http://localhost:${ctx.ports.get(web.name)}. Change some code and watch it reload.`
+		: '';
+
+	return {
+		file: 'getting-started.md',
+		title: 'Getting started',
+		summary: 'from a fresh clone to a running app',
+		body: `
+About fifteen minutes, most of it downloads.
+
+## 1. Install the tools
+
+${tools.join('\n')}
+
+\`./geek secrets setup\` (next step) offers to install \`just\` and the GitHub CLI if they're missing.
+
+## 2. Get access to secrets
+
+\`\`\`sh
+./geek secrets setup
+\`\`\`
+
+This creates your personal key and prints a line for a teammate to run. Send it to them. Once they've added you,
+you can read every secret the project needs. [How secrets work](secrets.md).
+
+## 3. Install and run
+
+\`\`\`sh
+just setup    # packages, tools and secrets
+just dev      # everything at once; Ctrl+C stops it
+\`\`\`${open}
+
+## When something doesn't work
+
+\`\`\`sh
+just doctor
+\`\`\`
+
+It checks every prerequisite and tells you how to fix what's missing.
+`,
+	};
+}
+
+function dailyWork(ctx: Context): Doc {
+	const rows = [
+		'| `just dev` | Start everything. Ctrl+C stops it all' +
+			(ctx.hasDatabase ? ', except the database, which keeps running' : '') +
+			' |',
+		...ctx.answers.apps.map((app) => `| \`just ${app.name}\` | Start only ${app.name} |`),
+		'| `just check` | Everything CI checks, before you open a pull request |',
+		'| `just fmt` | Format all code |',
+		'| `just secrets-sync` | Pull secrets after a teammate changed them |',
+	];
+	if (ctx.hasDatabase) {
+		rows.push('| `just db-shell` | Open a SQL prompt in the local database |');
+	}
+	if (ctx.hasDatabase && ctx.hasCsharp) {
+		rows.push('| `just migration-add Name` | Add a database migration |');
+	}
+	if (ctx.frontends.length > 0) {
+		rows.push('| `just ng generate …` | Any Angular CLI command |');
+	}
+
+	return {
+		file: 'daily-work.md',
+		title: 'Daily work',
+		summary: 'the commands you use every day',
+		body: `
+Every command starts with \`just\`, and \`just\` alone lists them all, grouped. The common ones:
+
+| Command | What it does |
+|---|---|
+${rows.join('\n')}
+
+The \`package.json\` scripts (\`pnpm dev\`, \`pnpm build\`, \`pnpm test\`) do the same thing, for habit's sake.
+
+## Editors
+
+- **VS Code**: open the folder and accept the recommended extensions. Ctrl+Shift+B runs \`just dev\`; the Run panel
+  has browser debugging${ctx.hasCsharp ? ' and attaching to the API' : ''}.
+- **Rider**: the run configurations in \`.run/\` show up automatically.
+
+## Before you commit
+
+Git hooks check every commit: the message format, secrets, formatting and lint errors in what you changed.
+If one stops you, its message says what to fix. [The details](git-workflow.md).
+`,
+	};
+}
+
+function secrets(ctx: Context): Doc {
+	const apps = ctx.answers.apps.map((app) => `\`${app.name}\``).join(', ');
+	return {
+		file: 'secrets.md',
+		title: 'Secrets',
+		summary: 'passwords and keys: where they live and how to change them',
+		body: `
+Secrets never go in this repository. They live, encrypted, in the team's shared \`team-secrets\` repository: one
+file per app and environment, like \`${ctx.answers.name}/dev/${ctx.answers.apps[0]?.name ?? 'app'}.json\`.
+
+Everyone on the team has a personal key. Files are encrypted for every member's key, so any member can read them
+and nobody else can, including GitHub.
+
+## Daily use
+
+| You want to | Run |
+|---|---|
+| Get the latest secrets | \`just secrets-sync\` |
+| Change or add one | \`just secrets-edit <app>\` (apps: ${apps}) |
+| See who has access | \`just secrets-members\` |
+
+\`secrets-sync\` puts each value where its app reads it:${ctx.hasCsharp ? '\n\n- .NET apps: [User Secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets), outside the repo.' : ''}${ctx.frontends.length > 0 ? '\n- Frontends: `public/config.json`, ignored by git.' : ''}${ctx.hasDatabase ? '\n- Docker: `.env`, ignored by git.' : ''}
+
+## Adding a teammate
+
+They run \`./geek secrets setup\` and send you the line it prints. You run it. That's all: it re-encrypts every
+file for them, too.
+
+When someone leaves: \`just secrets-members remove <name>\`, then change the secrets they could read.
+Removing their key stops future access, not what they already saw.
+
+## Adding a new setting
+
+Add the value with \`just secrets-edit\`, list the key in ${ctx.hasDatabase ? '`.env.example` or ' : ''}the app's example config, and use it in code.
+\`secrets-sync\` warns everyone whose secrets miss a listed key.
+`,
+	};
+}
+
+function api(ctx: Context): Doc {
+	const backend = ctx.backends[0]!;
+	const dir = ctx.csharp.projectDir(backend);
+	const ui = backend.options.apiUi === 'scalar' ? 'Scalar' : 'Swagger UI';
+	const uiPath = backend.options.apiUi === 'scalar' ? '/scalar' : '/swagger';
+	const style =
+		backend.options.apiStyle === 'controllers' ? 'controllers' : 'minimal API endpoints';
+	return {
+		file: 'api.md',
+		title: 'The API',
+		summary: `the ASP.NET API in ${backend.name}/`,
+		body: `
+An ASP.NET Core API with ${style}, in \`${dir}\`. While it runs, ${ui} at
+http://localhost:${ctx.ports.get(backend.name)}${uiPath} lists every endpoint and lets you call them.
+
+## Feature folders
+
+Code is grouped by feature, not by kind: everything about orders (entity, DTOs, validation, service, endpoints)
+lives in \`Orders/\`. Deleting a feature means deleting one folder. \`Common/\` holds what every feature shares.
+
+## Errors
+
+Throw \`NotFoundException\` from a service and the client gets a proper 404. Other unhandled exceptions become a 500
+without internal details. Validation failures return a 400 that lists every invalid field, keyed by its JSON name,
+so a frontend can show each message next to its input.
+
+## Settings
+
+\`appsettings.json\` holds defaults that are safe to commit. Anything secret comes from [secrets](secrets.md).
+The API refuses to start without a connection string, with a message that says how to fix it.
+`,
+	};
+}
+
+function web(ctx: Context): Doc {
+	const app = ctx.frontends[0]!;
+	return {
+		file: 'web.md',
+		title: 'The web app',
+		summary: `the Angular app in ${app.name}/`,
+		body: `
+A current Angular app: standalone components, signals, no zone.js. Code lives in \`${app.name}/src/app/\`:
+
+| Folder | What goes there |
+|---|---|
+| \`features/\` | One folder per feature, each lazily loaded by its route |
+| \`core/\` | App-wide services: the API client, runtime config |
+| \`shared/\` | Components and helpers used by several features |
+
+## Runtime config
+
+Settings come from \`/config.json\` when the app starts, not from the build. The same build can then go to every
+environment. Locally \`just secrets-sync\` writes the file; \`public/config.example.json\` lists the keys.
+Everything in it reaches the browser, so it's for URLs and flags, never secrets.
+${
+	ctx.backends.length > 0
+		? `
+## Calling the API
+
+Requests to \`/api\` go to the API: locally through \`proxy.conf.json\`, so there's no CORS to configure. Use
+\`ApiClient\` from \`core/\`, which checks every path and body against [the contract](contract.md).
+`
+		: ''
+}`,
+	};
+}
+
+function contract(ctx: Context): Doc {
+	const backend = ctx.backends[0]!;
+	return {
+		file: 'contract.md',
+		title: 'The API contract',
+		summary: 'how the frontend knows exactly what the API accepts and returns',
+		body: `
+The C# code is the source of truth. Every build of the API writes its OpenAPI description to
+\`libs/api-client/openapi.json\`, and a script turns that into TypeScript types in \`libs/api-client/src/schema.ts\`.
+The frontend's \`ApiClient\` uses those types, so when a DTO changes, every call that no longer fits fails to compile.
+
+\`\`\`
+C# DTOs ──build──▶ openapi.json ──generate──▶ schema.ts ──▶ ApiClient in the frontend
+\`\`\`
+
+## In practice
+
+- \`just dev\` watches all of it: save a C# file, and the types update a moment later.
+- Without \`just dev\`: \`just contract\`.
+- Both generated files are committed, so you can review API changes in a pull request like any other diff.
+  The pre-commit hook and CI both fail when they're out of date.
+
+## Nullability is part of the contract
+
+| C# | TypeScript |
+|---|---|
+| \`string Name\` | \`name: string\` |
+| \`string? Notes\` | \`notes: string \\| null\` |
+| \`int? Quantity = null\` (record parameter) | \`quantity?: number \\| null\` |
+
+\`Common/ApiContract.cs\` in ${backend.name} makes the API behave exactly as these types say: it rejects a missing
+required property and \`null\` for a non-nullable one, instead of quietly using a default.
+`,
+	};
+}
+
+function database(ctx: Context): Doc {
+	const migrations = ctx.hasCsharp
+		? `
+## Changing the schema
+
+Change an entity, then \`just migration-add DescribeTheChange\`. Read the generated migration before committing it:
+EF sometimes reads a rename as drop-and-add, which loses data. The API applies new migrations when it starts in
+Development. Once a migration is pushed, never edit it; add another.
+`
+		: '';
+	return {
+		file: 'database.md',
+		title: 'The database',
+		summary: 'PostgreSQL in Docker for local development',
+		body: `
+Locally, PostgreSQL runs in Docker (\`compose.yaml\`), reachable only from your own machine. Its password is a
+[secret](secrets.md) like any other.
+
+| Command | |
+|---|---|
+| \`just db-up\` / \`just db-down\` | Start / stop it. \`just dev\` starts it for you |
+| \`just db-shell\` | A \`psql\` prompt |
+| \`just db-reset\` | Delete all local data and start empty. It asks first |
+${migrations}`,
+	};
+}
+
+function testing(ctx: Context): Doc {
+	const parts: string[] = [];
+	if (ctx.hasCsharp) {
+		parts.push(`## API tests
+
+xUnit tests that call the real API over HTTP${ctx.hasDatabase ? ', against a real PostgreSQL that Testcontainers starts in Docker' : ''}.
+They test what clients see (status codes, bodies, validation), so refactoring inside the API doesn't break them.
+${ctx.hasDatabase ? "\nDocker must be running. If it isn't, the tests say so instead of failing with a stack trace.\n" : ''}`);
+	}
+	if (ctx.frontends.length > 0) {
+		parts.push(`## Frontend tests
+
+Vitest, through \`ng test\`. Put \`thing.spec.ts\` next to \`thing.ts\`.
+
+## End-to-end tests
+
+Playwright drives Chromium through whole user flows: \`just test-e2e\`. It starts whatever isn't running yet.
+Keep these few and focused on flows; details belong in the faster tests above.`);
+	}
+	return {
+		file: 'testing.md',
+		title: 'Testing',
+		summary: 'what each kind of test is for and how to run it',
+		body: `
+\`just test\` runs the unit and API tests. \`just check\` runs them along with everything else CI does.
+
+${parts.join('\n')}
+`,
+	};
+}
+
+function gitWorkflow(ctx: Context): Doc {
+	const [dev, staging, production] = ctx.answers.branches;
+	return {
+		file: 'git-workflow.md',
+		title: 'Git workflow',
+		summary: 'branches, commits, pull requests and releases',
+		body: `
+## Branches
+
+\`\`\`
+feature/x ──▶ ${dev} ──▶ ${staging} ──▶ ${production}
+\`\`\`
+
+- **${dev}**: where work comes together. Small fixes can be committed here directly.
+- **feature branches**: anything bigger. Merge back with \`just merge feature/x\` (squashes it into one commit),
+  or open a pull request with \`just pr\` when you want a review or CI first.
+- **${staging}** and **${production}**: never committed to directly. \`just promote ${staging}\` and
+  \`just promote ${production}\` open a pull request, wait for CI and merge it, keeping each promotion as a merge commit.
+
+## Commit messages
+
+[Conventional Commits](https://www.conventionalcommits.org): \`type(scope): what changed\`, like
+\`feat(web): add password reset page\`. If a message doesn't fit, the hook shows the format, the allowed types and
+scopes, and examples. Settings are in \`.githooks/config\`.
+
+## What the hooks check
+
+Before every commit: no commits to protected branches, no secret files or keys, no leftover \`debugger\` or \`.only\`,
+and formatting and lint on the files you changed${ctx.contract ? ', plus an up-to-date API contract' : ''}.
+Each check is a small file in \`.githooks/pre-commit.d/\`; add your own there.
+
+In an emergency, \`--no-verify\` skips them. CI still runs.
+`,
+	};
+}
+
+function ci(ctx: Context): Doc {
+	return {
+		file: 'ci.md',
+		title: 'CI',
+		summary: 'what runs on pull requests, and the weekly vulnerability check',
+		body: `
+GitHub Actions runs on every pull request${ctx.answers.extras.tests && ctx.frontends.length > 0 ? ', in two jobs' : ''}:
+
+- **check**: \`just check\`, the same command you run locally. If it passes on your machine, it passes here.${ctx.answers.extras.tests && ctx.frontends.length > 0 ? '\n- **e2e**: the Playwright tests in Chromium. On failure, the report is attached to the run.' : ''}
+
+Changes that only touch \`docs/\` or Markdown skip CI.
+
+## Vulnerable dependencies
+
+Every Monday a workflow scans all packages. If any has a known vulnerability, it opens one issue listing them (or
+updates the open one), and closes it once everything is fixed. There are no automatic update pull requests:
+update in small groups with \`just outdated\` and \`just audit\`.
+
+Actions are pinned to commit hashes, so a compromised tag can't change what runs. Update them deliberately.
+`,
+	};
+}
+
+function adrs(ctx: Context): { slug: string; text: string }[] {
+	const date = new Date().toISOString().slice(0, 10);
+	const list = [
+		{
+			slug: 'record-decisions',
+			text: `# 1. Record decisions
+
+${date} · Accepted
+
+## Context
+
+Months from now, someone will ask why things are the way they are. Without a record, the answer is lost, or lives
+in one person's head.
+
+## Decision
+
+Each significant decision gets a short file here: the context, the decision, and what follows from it. Number them
+in order. Never rewrite an old one; when a decision changes, add a new file that replaces it and say so in both.
+
+## Consequences
+
+It costs ten minutes per decision. In return, nobody has to guess, and nobody re-argues settled questions without
+new information.
+`,
+		},
+		{
+			slug: 'one-repository',
+			text: `# 2. All apps in one repository
+
+${date} · Accepted
+
+## Context
+
+The project has ${ctx.answers.apps.length === 1 ? 'one app now, and may grow more' : `${ctx.answers.apps.length} apps`}. Separate repositories would mean
+coordinating changes across them, and keeping tooling in sync in each.
+
+## Decision
+
+One repository. Apps live at the top level (${ctx.answers.apps.map((app) => `\`${app.name}/\``).join(', ')}), shared code in
+\`libs/\`. One \`justfile\` is the entry point for every command, whatever the language.
+
+## Consequences
+
+A change that spans apps is one commit and one pull request. CI checks everything together, which takes longer as
+the project grows.
+`,
+		},
+		{
+			slug: 'team-secrets',
+			text: `# 3. Secrets in an encrypted shared repository
+
+${date} · Accepted
+
+## Context
+
+Every developer needs the same development secrets. Sending them over chat leaks them; a paid secrets manager is one
+more account for a small team.
+
+## Decision
+
+Secrets live in a separate \`team-secrets\` repository, encrypted with [sops](https://github.com/getsops/sops) and
+[age](https://age-encryption.org) for every member's personal key. \`geek\` decrypts them and puts each value where its
+app reads it.
+
+## Consequences
+
+Access is managed by adding and removing keys. Removing someone stops future access only; secrets they could read
+must be changed.
+`,
+		},
+	];
+	if (ctx.contract) {
+		list.push({
+			slug: 'contract-from-csharp',
+			text: `# 4. The API contract comes from the C# code
+
+${date} · Accepted
+
+## Context
+
+The frontend and the API must agree on every request and response. Hand-written TypeScript types drift from the C#
+code without anyone noticing, until something breaks at runtime.
+
+## Decision
+
+The C# DTOs are the source of truth. Builds generate OpenAPI, and from it TypeScript types that the frontend's API
+client uses. Both generated files are committed, and CI fails when they're out of date.
+
+## Consequences
+
+A breaking API change fails the frontend build immediately. Contract changes show up in pull requests as readable
+diffs. Generating needs a .NET build, so the contract can't be changed from the frontend side.
+`,
+		});
+	}
+	return list;
+}

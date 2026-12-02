@@ -1,0 +1,64 @@
+import type { Context } from '../context.ts';
+import { geek as geekVersion } from '../versions.ts';
+
+export function geek(ctx: Context): void {
+	const { project, answers } = ctx;
+	project.copyTemplate(ctx.template('geek'), '.', ctx.vars);
+	project.markExecutable('geek');
+
+	// What `geek secrets sync` writes where: one team-secrets file per app, each to the place that app reads.
+	const targets: Record<string, unknown> = {};
+	for (const app of ctx.backends) {
+		targets[app.name] = {
+			type: 'dotnet-user-secrets',
+			project: `${ctx.csharp.projectDir(app)}/${ctx.csharp.projectName(app)}.csproj`,
+		};
+	}
+	for (const app of ctx.frontends) {
+		targets[app.name] = {
+			type: 'json',
+			path: `${app.name}/public/config.json`,
+			example: `${app.name}/public/config.example.json`,
+		};
+	}
+	if (ctx.hasDatabase) {
+		targets['compose'] = { type: 'dotenv', path: '.env', example: '.env.example' };
+	}
+
+	// What `geek dev` starts, in order; each waits for the ones before it to be ready.
+	const dev: Record<string, unknown>[] = [];
+	if (ctx.hasDatabase) {
+		dev.push({ name: 'db', run: 'docker compose up -d --wait', keepRunning: true });
+	}
+	for (const app of ctx.backends) {
+		dev.push({
+			name: app.name,
+			run: 'dotnet watch run --launch-profile http --non-interactive',
+			cwd: ctx.csharp.projectDir(app),
+			ready: `http://localhost:${ctx.ports.get(app.name)}/health`,
+		});
+	}
+	if (ctx.contract) {
+		dev.push({ name: 'contract', run: `pnpm --filter @${answers.name}/api-client watch` });
+	}
+	for (const app of ctx.frontends) {
+		dev.push({
+			name: app.name,
+			run: `pnpm --filter ${app.name} start`,
+			ready: `http://localhost:${ctx.ports.get(app.name)}`,
+		});
+	}
+
+	project.mergeJson('geek.json', {
+		version: geekVersion.version,
+		release: geekVersion.release,
+		project: answers.name,
+		branches: answers.branches,
+		secrets: {
+			...(answers.secrets.repoUrl ? { repo: answers.secrets.repoUrl } : {}),
+			environments: ['dev'],
+			targets,
+		},
+		dev,
+	});
+}

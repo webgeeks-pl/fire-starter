@@ -1,0 +1,67 @@
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { AngularApp, Answers, AspnetApp } from './model.ts';
+import { toPascalCase, toSnakeCase } from './naming.ts';
+import { Project, type Vars } from './project.ts';
+
+// Resolves the same way from src/ (development) and dist/ (published package).
+export const templatesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates');
+
+export type Context = {
+	answers: Answers;
+	project: Project;
+	vars: Vars;
+	frontends: AngularApp[];
+	backends: AspnetApp[];
+	hasJs: boolean;
+	hasCsharp: boolean;
+	hasDatabase: boolean;
+	contract: boolean;
+	ports: Map<string, number>;
+	csharp: {
+		solution: string;
+		projectName: (app: AspnetApp) => string;
+		projectDir: (app: AspnetApp) => string;
+		testsName: (app: AspnetApp) => string;
+		testsDir: (app: AspnetApp) => string;
+	};
+	template: (name: string) => string;
+};
+
+export function createContext(answers: Answers): Context {
+	const frontends = answers.apps.filter((app): app is AngularApp => app.kind === 'frontend');
+	const backends = answers.apps.filter((app): app is AspnetApp => app.kind === 'backend');
+	const pascal = toPascalCase(answers.name);
+
+	const ports = new Map<string, number>();
+	backends.forEach((app, index) => ports.set(app.name, 5100 + index));
+	frontends.forEach((app, index) => ports.set(app.name, 4200 + index));
+
+	const projectName = (app: AspnetApp) => `${pascal}.${toPascalCase(app.name)}`;
+	const hasCsharp = backends.length > 0;
+
+	return {
+		answers,
+		project: new Project(),
+		vars: {
+			projectName: answers.name,
+			projectPascal: pascal,
+			projectSnake: toSnakeCase(answers.name),
+		},
+		frontends,
+		backends,
+		hasJs: frontends.length > 0,
+		hasCsharp,
+		hasDatabase: answers.databases.length > 0,
+		contract: hasCsharp && frontends.length > 0,
+		ports,
+		csharp: {
+			solution: `${pascal}.slnx`,
+			projectName,
+			projectDir: (app) => `${app.name}/src/${projectName(app)}`,
+			testsName: (app) => `${projectName(app)}.Tests`,
+			testsDir: (app) => `${app.name}/tests/${projectName(app)}.Tests`,
+		},
+		template: (name) => join(templatesDir, name),
+	};
+}

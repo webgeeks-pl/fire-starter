@@ -1,0 +1,70 @@
+export type Content = 'example' | 'clean';
+
+export type AngularOptions = {
+	styling: 'tailwind' | 'css' | 'scss';
+	uiLibrary: 'none';
+	rendering: 'spa';
+	i18n: 'none';
+};
+
+export type AspnetOptions = {
+	apiStyle: 'controllers' | 'minimal';
+	apiUi: 'scalar' | 'swagger';
+};
+
+export type AngularApp = {
+	kind: 'frontend';
+	framework: 'angular';
+	name: string;
+	options: AngularOptions;
+};
+
+export type AspnetApp = {
+	kind: 'backend';
+	framework: 'aspnet';
+	name: string;
+	options: AspnetOptions;
+};
+
+export type App = AngularApp | AspnetApp;
+export type FrameworkId = App['framework'];
+export type AppKind = App['kind'];
+
+export type Database = 'postgres';
+
+export type Extras = {
+	tests: boolean;
+	hooks: boolean;
+	ci: boolean;
+	vscode: boolean;
+	ai: boolean;
+};
+
+export type Answers = {
+	name: string;
+	content: Content;
+	apps: App[];
+	databases: Database[];
+	auth: 'none';
+	extras: Extras;
+	packageManager: 'pnpm';
+	branches: string[];
+	github: {
+		create: boolean;
+		owner?: string;
+		collaborators: string[];
+	};
+	secrets: {
+		repoUrl?: string;
+	};
+};
+
+export const defaultBranches = ['dev', 'staging', 'production'];
+
+export const defaultExtras: Extras = {
+	tests: true,
+	hooks: true,
+	ci: true,
+	vscode: true,
+	ai: true,
+};

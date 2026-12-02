@@ -1,0 +1,37 @@
+# Builds and packages geek for every platform. Publishing is done by the release workflow with gh, because
+# GoReleaser's free version can't read a prefixed tag like geek-v0.1.0 in a repository that holds more than geek.
+version: 2
+
+project_name: geek
+
+builds:
+  - main: .
+    binary: geek
+    env:
+      # Static binaries: they run on any Linux, whatever its C library.
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+
+archives:
+  - name_template: 'geek_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    # Only the binary: the launcher extracts exactly this one file.
+    files: [none*]
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+snapshot:
+  version_template: '{{ .Env.GEEK_VERSION }}'
+
+changelog:
+  disable: true

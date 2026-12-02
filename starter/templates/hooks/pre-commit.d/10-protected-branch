@@ -1,0 +1,9 @@
+# Commits go to a feature branch first, so every change reaches the shared branches through a merge.
+branch=$(git symbolic-ref --short HEAD 2>/dev/null)
+# The very first commit of a new repository has nowhere else to go.
+if git rev-parse --verify -q HEAD >/dev/null 2>&1 \
+	&& printf '%s\n' "$branch" | grep -qxE "$PROTECTED_BRANCHES"; then
+	red "Direct commits to '$branch' aren't allowed."
+	echo "Start a branch from here, and your changes come with it:  git switch -c feature/my-change"
+	exit 1
+fi

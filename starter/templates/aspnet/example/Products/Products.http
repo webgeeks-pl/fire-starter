@@ -1,0 +1,53 @@
+@host = http://localhost:<%= apiPort %>
+
+### Create a product
+# @name createProduct
+POST {{host}}/api/products
+Content-Type: application/json
+
+{
+	"name": "Coffee mug",
+	"price": 12.50
+}
+
+> {%
+	client.global.set("productId", response.body.id);
+%}
+
+### List products
+GET {{host}}/api/products
+
+### Get the product
+GET {{host}}/api/products/{{productId}}
+
+### Replace it (every property required)
+PUT {{host}}/api/products/{{productId}}
+Content-Type: application/json
+
+{
+	"name": "Coffee machine",
+	"price": 125.99
+}
+
+### Change only the price
+PATCH {{host}}/api/products/{{productId}}
+Content-Type: application/json
+
+{
+	"price": 99.00
+}
+
+### Delete it
+DELETE {{host}}/api/products/{{productId}}
+
+### Validation error -> 400
+POST {{host}}/api/products
+Content-Type: application/json
+
+{
+	"name": "",
+	"price": -1
+}
+
+### Unknown product -> 404
+GET {{host}}/api/products/999999

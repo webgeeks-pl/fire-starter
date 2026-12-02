@@ -1,0 +1,64 @@
+#!/bin/sh
+# Keeps history readable and lets tools build changelogs: every message follows Conventional Commits.
+
+. "$(dirname "$0")/config"
+msg_file="$1"
+
+red() { printf '\n\033[31m%s\033[0m\n' "$1"; }
+
+# Comments and everything below the --verbose scissors line never end up in the commit.
+body=$(sed -e '/^# -\{24\} >8 -\{24\}$/,$d' -e '/^#/d' "$msg_file")
+subject=$(printf '%s\n' "$body" | grep -v '^[[:space:]]*$' | head -n 1)
+
+# Messages Git writes itself.
+case "$subject" in
+	"Merge "*|"Revert \""*|"fixup! "*|"squash! "*|"amend! "*) exit 0 ;;
+esac
+
+show_help() {
+	echo
+	echo "You wrote:   $subject"
+	echo "Problem:     $1"
+	echo
+	echo "Format:      <type>(<scope>): <what changed>     scope is optional; add ! before : for a breaking change"
+	echo "Types:       $(echo "$COMMIT_TYPES" | sed 's/|/, /g')"
+	if [ -n "$COMMIT_SCOPES" ]; then
+		echo "Scopes:      $(echo "$COMMIT_SCOPES" | sed 's/|/, /g')"
+	fi
+	echo "First line:  max $COMMIT_MAX_LENGTH characters; details go in the body, after a blank line"
+	echo
+	echo "Examples:"
+	echo "  feat(web): add password reset page"
+	echo "  fix: keep the cart when the session expires"
+	echo "  refactor(api)!: drop the v1 endpoints"
+	echo
+	exit 1
+}
+
+if ! printf '%s\n' "$subject" | grep -qE "^($COMMIT_TYPES)(\([^()]+\))?!?: [^[:space:]].*$"; then
+	red "This commit message doesn't follow the team format."
+	show_help "it should start with a type, like  feat:  or  fix(web):"
+fi
+
+if [ -n "$COMMIT_SCOPES" ]; then
+	scope=$(printf '%s\n' "$subject" | sed -n 's/^[a-z]*(\([^()]*\)).*/\1/p')
+	if [ -n "$scope" ] && ! printf '%s\n' "$scope" | grep -qE "^($COMMIT_SCOPES)(,($COMMIT_SCOPES))*$"; then
+		red "This commit message uses an unknown scope."
+		show_help "'$scope' isn't one of the scopes below (or leave the scope out)"
+	fi
+fi
+
+if [ ${#subject} -gt "$COMMIT_MAX_LENGTH" ]; then
+	red "This commit message's first line is too long."
+	show_help "it's ${#subject} characters"
+fi
+
+# Squash merges list the branch's authors as co-authors by design; anywhere else they're unwanted (often a tool's credit).
+if [ "$BAN_CO_AUTHORS" = 1 ] && [ ! -f "$(git rev-parse --git-path SQUASH_MSG)" ] \
+	&& printf '%s\n' "$body" | grep -qiE '^[[:space:]]*co-authored-by:'; then
+	red "This commit message has a Co-authored-by line."
+	echo "Remove it and commit again. (To allow them, set BAN_CO_AUTHORS=0 in .githooks/config.)"
+	exit 1
+fi
+
+exit 0

@@ -1,0 +1,57 @@
+# Scans only the lines this commit adds, as  file:line:content.  Add the comment hook:allow to let a line through.
+added=$(git -c core.quotePath=false diff --cached -U0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ --diff-filter=ACMR | awk '
+	/^\+\+\+ / { file = substr($0, 7); next }
+	/^@@/      { match($0, /\+[0-9]+/); line = substr($0, RSTART + 1, RLENGTH - 1) + 0; next }
+	/^\+/      { print file ":" line ":" substr($0, 2); line++ }
+' | grep -v 'hook:allow')
+[ -z "$added" ] && exit 0
+
+fail=0
+
+# Well-known token formats, plus "password = something" style assignments.
+secrets=$(printf '%s\n' "$added" | grep -E \
+	-e '-----BEGIN [A-Z ]*PRIVATE KEY-----' \
+	-e 'AKIA[0-9A-Z]{16}' \
+	-e 'gh[pousr]_[A-Za-z0-9]{36}' \
+	-e 'github_pat_[A-Za-z0-9_]{40,}' \
+	-e 'glpat-[A-Za-z0-9_-]{20}' \
+	-e 'xox[abprs]-[A-Za-z0-9-]{10,}' \
+	-e '(sk|rk)_live_[A-Za-z0-9]{20,}' \
+	-e 'AIza[0-9A-Za-z_-]{35}' \
+	-e 'sk-(ant|proj)-[A-Za-z0-9_-]{20,}' \
+	-e 'npm_[A-Za-z0-9]{36}' \
+	-e 'AGE-SECRET-KEY-1[0-9A-Z]{58}' \
+	-e 'AccountKey=[A-Za-z0-9+/=]{40,}')
+generic=$(printf '%s\n' "$added" | grep -iE \
+	-e '(password|passwd|secret|api_?key|access_?token|auth_?token|private_?key|client_?secret)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'@]*[^"'"'"'[:space:]]{8,}["'"'"']' \
+	-e '(^|[;"'"'"'[:space:]])(password|pwd)[[:space:]]*=[[:space:]]*[^;"'"'"'[:space:]{}$]{4,}' \
+	| grep -viE '(password|pwd)[[:space:]]*=[[:space:]]*(\$?\{|%|<)')
+if [ -n "$secrets$generic" ]; then
+	red "Possible secrets in staged changes:"
+	printf '%s\n%s\n' "$secrets" "$generic" | grep -v '^$' | cut -c1-160 | sed 's/^/  /'
+	echo "Move them to team-secrets (just secrets-edit <app>). A false alarm? Add hook:allow on that line."
+	fail=1
+fi
+
+# Leftovers that break things quietly: conflict markers, debugger stops, and focused tests that skip the rest.
+conflicts=$(printf '%s\n' "$added" | grep -E '^[^:]+:[0-9]+:(<<<<<<<|>>>>>>>)( |$)')
+debuggers=$(printf '%s\n' "$added" \
+	| grep -E '^[^:]+\.(js|ts|mjs|cjs|mts|cts|tsx|jsx|astro|vue|svelte):[0-9]+:' \
+	| grep -E ':[0-9]+:(.*[^A-Za-z0-9_$.])?debugger([^A-Za-z0-9_$]|$)' \
+	| grep -vE ':[0-9]+:[[:space:]]*(//|\*)')
+dotnet_debuggers=$(printf '%s\n' "$added" \
+	| grep -E '^[^:]+\.cs:[0-9]+:' \
+	| grep -E 'Debugger\.(Break|Launch)[[:space:]]*\(' \
+	| grep -vE ':[0-9]+:[[:space:]]*//')
+focused=$(printf '%s\n' "$added" \
+	| grep -E '^[^:]+\.(spec|test)\.(ts|js|tsx|jsx|mjs):[0-9]+:' \
+	| grep -E ':[0-9]+:(.*[^A-Za-z0-9_$.])?(fdescribe|fit|describe\.only|it\.only|test\.only)[[:space:]]*\(' \
+	| grep -vE ':[0-9]+:[[:space:]]*(//|\*)')
+if [ -n "$conflicts$debuggers$dotnet_debuggers$focused" ]; then
+	red "Leftovers in staged changes:"
+	printf '%s\n%s\n%s\n%s\n' "$conflicts" "$debuggers" "$dotnet_debuggers" "$focused" \
+		| grep -v '^$' | cut -c1-160 | sed 's/^/  /'
+	fail=1
+fi
+
+exit $fail

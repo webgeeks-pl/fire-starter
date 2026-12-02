@@ -1,0 +1,23 @@
+#!/bin/sh
+# Also catches pushes the pre-commit check can't see, like  git push origin feature:staging  or deleting a branch.
+
+. "$(dirname "$0")/config"
+
+red() { printf '\n\033[31m%s\033[0m\n' "$1"; }
+
+fail=0
+# One line per ref: <local ref> <local sha> <remote ref> <remote sha>
+while read -r local_ref local_sha remote_ref remote_sha; do
+	branch=${remote_ref#refs/heads/}
+	[ "$branch" = "$remote_ref" ] && continue
+	if printf '%s\n' "$branch" | grep -qxE "$PROTECTED_BRANCHES"; then
+		red "Direct pushes to '$branch' aren't allowed."
+		fail=1
+	fi
+done
+
+if [ $fail -ne 0 ]; then
+	echo "Push your branch and open a pull request instead: just pr"
+	echo "Emergency bypass: git push --no-verify"
+fi
+exit $fail
