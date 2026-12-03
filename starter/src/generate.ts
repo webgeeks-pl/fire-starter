@@ -8,6 +8,7 @@ import { aspnet } from './features/aspnet.ts';
 import { ci } from './features/ci.ts';
 import { contract } from './features/contract.ts';
 import { database } from './features/database.ts';
+import { deploy } from './features/deploy.ts';
 import { docs } from './features/docs.ts';
 import { editors } from './features/editors.ts';
 import { geek } from './features/geek.ts';
@@ -31,6 +32,7 @@ const features = [
 	astro,
 	hooks,
 	ci,
+	deploy,
 	editors,
 	geek,
 	ai,

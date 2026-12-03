@@ -1,6 +1,7 @@
 import type { Context } from '../context.ts';
+import { deployDoc } from './deploy.ts';
 import { hasExample } from './frontend.ts';
-import { type AstroApp, databaseLabels, type NextApp, type ReactApp } from '../model.ts';
+import { type AstroApp, databaseLabels, deploys, type NextApp, type ReactApp } from '../model.ts';
 
 type Doc = { file: string; title: string; summary: string; body: string };
 
@@ -16,6 +17,7 @@ export function docs(ctx: Context): void {
 		ctx.auth !== 'none' && auth(ctx),
 		ctx.answers.extras.tests && testing(ctx),
 		gitWorkflow(ctx),
+		deploys(ctx.answers) && deployDoc(ctx),
 		ctx.answers.extras.ci && ci(ctx),
 	].filter((page): page is Doc => Boolean(page));
 
@@ -222,9 +224,11 @@ deleting real data. Instead, they're edited in team-secrets and sent to GitHub:
 | Send them to GitHub | \`just secrets-push staging\` |
 
 \`secrets-push\` puts each app's values into the repository's GitHub environment of the same name, as one secret
-holding its JSON: ${ctx.answers.apps.map((app) => `\`${githubSecretName(app.name)}\``).join(', ')}. A deploy job reads them with
-\`environment: staging\` and \`\${{ secrets.${githubSecretName((ctx.backends[0] ?? ctx.answers.apps[0])?.name ?? 'api')} }}\`. Push again
-after every change: GitHub keeps its own copy.
+holding its JSON: ${ctx.answers.apps.map((app) => `\`${githubSecretName(app.name)}\``).join(', ')}. ${
+			deploys(ctx.answers)
+				? '[Deploying](deploy.md) hands them to the apps from there.'
+				: `A deploy job reads them with \`environment: staging\` and \`\${{ secrets.${githubSecretName((ctx.backends[0] ?? ctx.answers.apps[0])?.name ?? 'api')} }}\`.`
+		} Push again after every change: GitHub keeps its own copy.
 
 ## Adding a new setting
 
@@ -878,7 +882,11 @@ GitHub Actions runs on every pull request${ctx.answers.extras.tests && ctx.front
 
 - **check**: \`just check\`, the same command you run locally. If it passes on your machine, it passes here.${ctx.answers.extras.tests && ctx.frontends.length > 0 ? '\n- **e2e**: the Playwright tests in Chromium. On failure, the report is attached to the run.' : ''}
 
-Changes that only touch \`docs/\` or Markdown skip CI.
+Changes that only touch \`docs/\` or Markdown skip CI.${
+			deploys(ctx.answers)
+				? '\n\nPromotions to staging and production also build the [deploy](deploy.md) image (**image**), so a broken\n`Dockerfile` shows up here rather than on the server.'
+				: ''
+		}
 
 ## Vulnerable dependencies
 

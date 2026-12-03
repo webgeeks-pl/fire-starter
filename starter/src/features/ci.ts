@@ -1,9 +1,10 @@
 import type { Context } from '../context.ts';
+import { deploys } from '../model.ts';
 import { images } from '../versions.ts';
 import { usesConfigJson } from './frontend.ts';
 
 // Pinned to commit SHAs: a tag can be moved to different code, a SHA can't.
-const actions = {
+export const actions = {
 	checkout: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
 	setupNode: 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0',
 	setupDotnet: 'actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0',
@@ -208,6 +209,20 @@ ${startKeycloak(ctx)}      - run: just test-e2e
           name: playwright-report
           path: ${web.name}/playwright-report
           retention-days: 7
+`;
+	}
+	if (deploys(ctx.answers)) {
+		const [dev] = ctx.answers.branches;
+		yaml += `
+  image:
+    # Only on promotions: a Dockerfile that stopped building would otherwise first fail on the server.
+    if: github.base_ref != '${dev}'
+    name: Deploy image builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: ${actions.checkout}
+      - run: docker build --file ${ctx.backends[0]!.name}/Dockerfile .
 `;
 	}
 	return yaml;

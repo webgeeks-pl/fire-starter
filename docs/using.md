@@ -23,6 +23,7 @@ summary at the end lets you edit any answer before anything is created.
 | Database | PostgreSQL, SQL Server or SQLite, plus Redis as a cache                                                                              |
 | Sign-in  | OpenID Connect (with Keycloak in Docker locally) or Supabase, for Angular, React and Next.js with an API                             |
 | Packages | pnpm, npm, Yarn or Bun for the JavaScript apps (Node runs them either way)                                                           |
+| Deploy   | Staging and production on your own servers through a GitHub runner on each, with the database there (backed up) or managed           |
 
 A frontend and a backend together get a typed API contract between them. The example is a small
 Products feature on both sides; it needs a backend with a database, so without one the apps start clean.

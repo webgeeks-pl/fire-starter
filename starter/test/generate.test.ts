@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 import { defaultAnswers, type FlowEnvironment } from '../src/flow.ts';
 import { generate, sortUsings } from '../src/generate.ts';
 import type { Answers } from '../src/model.ts';
@@ -168,8 +169,11 @@ const variants: Record<string, Answers> = {
 			aspnetApp(),
 		],
 	}),
+	'sqlite, deployed': answers({ databases: ['sqlite'] }),
+	'sql server and redis, deployed': answers({ databases: ['sqlserver', 'redis'] }),
+	'managed database': answers({ hosting: { database: 'managed' } }),
 	'no extras': answers({
-		extras: { tests: false, hooks: false, ci: false, vscode: false, ai: false },
+		extras: { tests: false, hooks: false, ci: false, deploy: false, vscode: false, ai: false },
 	}),
 };
 
@@ -180,6 +184,14 @@ describe.each(Object.entries(variants))('%s', (_, input) => {
 		for (const [path, content] of files) {
 			expect(content, path).not.toMatch(/<%=|__\w+__/);
 			expect(path).not.toMatch(/_dot_|__\w+__/);
+		}
+	});
+
+	it('writes valid YAML', () => {
+		for (const [path, content] of files) {
+			if (path.endsWith('.yml') || path.endsWith('.yaml')) {
+				expect(() => parseYaml(content), path).not.toThrow();
+			}
 		}
 	});
 
@@ -480,6 +492,72 @@ describe('several frontends', () => {
 	});
 });
 
+describe('deploying', () => {
+	const server = generate(variants['full example']!).render();
+	const managed = generate(variants['managed database']!).render();
+	const sqlite = generate(variants['sqlite, deployed']!).render();
+	const none = generate(variants['no extras']!).render();
+	const compose = (files: Map<string, string>) =>
+		parseYaml(files.get('deploy/compose.yaml')!, { merge: true });
+
+	it('builds the API and runs it with its database behind the proxy', () => {
+		expect(server.get('api/Dockerfile')).toContain('dotnet ef migrations bundle');
+		const services = compose(server).services;
+		expect(Object.keys(services).sort()).toEqual(['api', 'backup', 'db', 'migrate']);
+		expect(services.migrate.profiles).toEqual(['migrate']);
+		expect(services.api.depends_on.migrate).toBeUndefined();
+		expect(services.api.environment.ConnectionStrings__Default).toContain('Host=db');
+		expect(services.api.labels).toContain(
+			'traefik.http.routers.demo-shop-${ENVIRONMENT}-api.rule=Host(`${DOMAIN:?}`) && (PathPrefix(`/api`) || Path(`/health`))',
+		);
+	});
+
+	it('hands the API its secrets without writing them to disk', () => {
+		expect(compose(server).secrets.api.environment).toBe('API_SECRETS');
+		expect(server.get('api/src/DemoShop.Api/Program.cs')).toContain('/run/secrets/api');
+	});
+
+	it('deploys staging and production on their own runners', () => {
+		const workflow = parseYaml(server.get('.github/workflows/deploy.yml')!);
+		expect(workflow.on.push.branches).toEqual(['staging', 'production']);
+		expect(workflow.jobs.server['runs-on']).toEqual([
+			'self-hosted',
+			'demo-shop-${{ github.ref_name }}',
+		]);
+		expect(workflow.jobs.server.env.POSTGRES_PASSWORD).toContain('COMPOSE_SECRETS');
+		// Migrations run before anything is replaced, so a failure leaves the running version alone.
+		expect(workflow.jobs.server.steps.map((step: { name?: string }) => step.name)).toEqual([
+			"Check the environment's settings",
+			undefined,
+			'Build',
+			'Migrate',
+			'Start',
+			'Check it answers',
+			'Clean up',
+		]);
+	});
+
+	it('leaves a managed database out', () => {
+		const services = compose(managed).services;
+		expect(Object.keys(services).sort()).toEqual(['api', 'migrate']);
+		expect(services.api.environment.ConnectionStrings__Default).toBeUndefined();
+		expect(managed.get('.github/workflows/deploy.yml')).not.toContain('POSTGRES_PASSWORD');
+	});
+
+	it('keeps SQLite in a volume', () => {
+		const services = compose(sqlite).services;
+		expect(services.api.volumes).toEqual(['data:/data']);
+		expect(services.api.environment.ConnectionStrings__Default).toBe(
+			'Data Source=/data/demo_shop.db',
+		);
+	});
+
+	it('is optional', () => {
+		expect(none.has('deploy/compose.yaml')).toBe(false);
+		expect(none.get('api/src/DemoShop.Api/Program.cs')).not.toContain('/run/secrets');
+	});
+});
+
 describe('staging and production secrets', () => {
 	const files = generate(variants['full example']!).render();
 
@@ -488,7 +566,8 @@ describe('staging and production secrets', () => {
 	});
 
 	it('names the GitHub secret the way geek writes it', () => {
-		expect(files.get('docs/secrets.md')).toContain('${{ secrets.API_SECRETS }}');
+		expect(files.get('docs/secrets.md')).toContain('`API_SECRETS`');
+		expect(files.get('.github/workflows/deploy.yml')).toContain('${{ secrets.API_SECRETS }}');
 	});
 });
 

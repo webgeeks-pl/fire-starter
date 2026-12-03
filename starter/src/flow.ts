@@ -17,7 +17,10 @@ import {
 	type FrontendApp,
 	type ReactApp,
 	type SqlDatabase,
+	databaseHostingLabels,
 	databaseLabels,
+	deploys,
+	type Hosting,
 	sqlDatabaseOf,
 	packageManagerLabels,
 	type PackageManager,
@@ -465,6 +468,10 @@ const extraLabels: Record<keyof Extras, { label: string; hint: string }> = {
 		hint: 'commit format, secrets and lint checks before each commit',
 	},
 	ci: { label: 'CI', hint: 'GitHub Actions on pull requests, weekly vulnerability check' },
+	deploy: {
+		label: 'Deploy',
+		hint: 'staging and production on your servers, through a GitHub runner on each',
+	},
 	vscode: {
 		label: 'Editor setup',
 		hint: 'VS Code and Rider: extensions, debugging, run configs',
@@ -483,6 +490,46 @@ async function askExtras(initial: Extras): Promise<Extras> {
 		}),
 	);
 	return Object.fromEntries(keys.map((key) => [key, chosen.includes(key)])) as Extras;
+}
+
+/** SQLite is a file next to the API and Redis is only a cache, so only a database server can live elsewhere. */
+function canBeManaged(answers: Answers): boolean {
+	const sql = sqlDatabaseOf(answers.databases);
+	return sql === 'postgres' || sql === 'sqlserver';
+}
+
+function describeDeploy(answers: Answers): string {
+	const parts = ['API on your servers'];
+	if (sqlDatabaseOf(answers.databases)) {
+		const where = canBeManaged(answers) ? answers.hosting.database : 'server';
+		parts.push(`database ${databaseHostingLabels[where]}`);
+	}
+	return parts.join(' · ');
+}
+
+async function askHosting(answers: Answers, initial: Hosting): Promise<Hosting> {
+	if (!deploys(answers) || !canBeManaged(answers)) {
+		return initial;
+	}
+	const database = await ask(
+		p.select({
+			message: 'Staging and production database',
+			initialValue: initial.database,
+			options: [
+				{
+					value: 'server' as const,
+					label: 'On the server',
+					hint: 'in Docker next to the API, backed up nightly',
+				},
+				{
+					value: 'managed' as const,
+					label: 'Managed',
+					hint: 'Neon, Supabase, Azure SQL…: you put its connection string in the secrets',
+				},
+			],
+		}),
+	);
+	return { ...initial, database };
 }
 
 async function askGitHub(
@@ -534,6 +581,7 @@ export function defaultAnswers(name: string, env: FlowEnvironment): Answers {
 		databases: ['postgres'],
 		auth: 'none',
 		extras: { ...defaultExtras },
+		hosting: { database: 'server' },
 		packageManager: 'pnpm',
 		branches: [...defaultBranches],
 		github: {
@@ -564,6 +612,7 @@ export function summary(answers: Answers): string {
 			? [['Packages', packageManagerLabels[answers.packageManager]]]
 			: []),
 		['Extras', extras.length > 0 ? extras.join(', ') : 'None'],
+		...(deploys(answers) ? [['Deploy', describeDeploy(answers)]] : []),
 		['Branches', answers.branches.join(' → ')],
 		[
 			'GitHub',
@@ -593,6 +642,7 @@ export async function runFlow(env: FlowEnvironment): Promise<Answers> {
 	answers.auth = await askAuth(answers.apps, answers.auth);
 	answers.packageManager = await askPackageManager(answers.apps, answers.packageManager);
 	answers.extras = await askExtras(answers.extras);
+	answers.hosting = await askHosting(answers, answers.hosting);
 	answers.github = await askGitHub(env, answers.github);
 
 	for (;;) {
@@ -665,6 +715,7 @@ async function edit(env: FlowEnvironment, answers: Answers): Promise<void> {
 		answers.packageManager = await askPackageManager(answers.apps, answers.packageManager);
 	} else if (section === 'extras') {
 		answers.extras = await askExtras(answers.extras);
+		answers.hosting = await askHosting(answers, answers.hosting);
 	} else if (section === 'github') {
 		answers.github = await askGitHub(env, answers.github);
 	}

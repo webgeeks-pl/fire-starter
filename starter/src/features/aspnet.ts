@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Context } from '../context.ts';
-import type { AspnetApp } from '../model.ts';
+import { type AspnetApp, deploys } from '../model.ts';
 import { toPascalCase } from '../naming.ts';
 import { dotnet, images } from '../versions.ts';
 
@@ -391,6 +391,15 @@ function program(ctx: Context, app: AspnetApp, example: boolean): string {
 		'var builder = WebApplication.CreateBuilder(args);',
 		'',
 	];
+	if (deploys(ctx.answers)) {
+		lines.push(
+			`// Deployments hand the API its secrets from team-secrets as this file (deploy/compose.yaml). The environment`,
+			'// variables they also set, like the connection to a database next to it, come after it and win.',
+			`builder.Configuration.AddJsonFile("/run/secrets/${app.name}", optional: true);`,
+			'builder.Configuration.AddEnvironmentVariables();',
+			'',
+		);
+	}
 
 	if (db) {
 		lines.push(

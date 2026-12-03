@@ -95,6 +95,11 @@ export const images = {
 	sqlserver: 'mcr.microsoft.com/mssql/server:2025-latest',
 	redis: 'redis:8',
 	keycloak: 'quay.io/keycloak/keycloak:26.8.2',
+	// Deploying: the API is built with the SDK and runs on the much smaller runtime image.
+	dotnetSdk: 'mcr.microsoft.com/dotnet/sdk:10.0-noble',
+	dotnetRuntime: 'mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra',
+	traefik: 'traefik:v3.8',
+	alpine: 'alpine:3.24',
 } as const;
 
 // Where ./geek downloads its binary from. Public on purpose: every generated repository fetches it.

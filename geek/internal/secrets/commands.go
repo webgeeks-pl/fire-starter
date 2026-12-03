@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -491,20 +492,56 @@ func createRepo(repo *Repo) error {
 }
 
 // emptyValues keeps a JSON object's keys and nesting and empties every value, as the start of another environment.
+// Passwords and secrets get a new random value instead: nobody should copy dev's, or have to invent one.
 func emptyValues(plain []byte) ([]byte, error) {
 	var value any
 	if err := json.Unmarshal(plain, &value); err != nil {
 		return nil, err
 	}
-	var empty func(any) any
-	empty = func(v any) any {
+	var empty func(key string, v any) (any, error)
+	empty = func(key string, v any) (any, error) {
 		if object, ok := v.(map[string]any); ok {
-			for key, inner := range object {
-				object[key] = empty(inner)
+			for inner, innerValue := range object {
+				emptied, err := empty(inner, innerValue)
+				if err != nil {
+					return nil, err
+				}
+				object[inner] = emptied
 			}
-			return object
+			return object, nil
 		}
-		return ""
+		if secretKey.MatchString(key) {
+			return randomPassword()
+		}
+		return "", nil
 	}
-	return json.MarshalIndent(empty(value), "", "\t")
+	emptied, err := empty("", value)
+	if err != nil {
+		return nil, err
+	}
+	return json.MarshalIndent(emptied, "", "\t")
+}
+
+var secretKey = regexp.MustCompile(`(?i)(password|secret)`)
+
+const passwordAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+// randomPassword is letters and digits only, so it's safe in connection strings, .env files and URLs, and has
+// lower case, upper case and digits, which SQL Server insists on.
+func randomPassword() (string, error) {
+	for {
+		bytes := make([]byte, 32)
+		if _, err := rand.Read(bytes); err != nil {
+			return "", err
+		}
+		for i, b := range bytes {
+			bytes[i] = passwordAlphabet[int(b)%len(passwordAlphabet)]
+		}
+		password := string(bytes)
+		if strings.ContainsAny(password, "abcdefghijklmnopqrstuvwxyz") &&
+			strings.ContainsAny(password, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") &&
+			strings.ContainsAny(password, "0123456789") {
+			return password, nil
+		}
+	}
 }

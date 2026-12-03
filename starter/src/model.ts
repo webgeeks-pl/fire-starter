@@ -106,8 +106,20 @@ export type Extras = {
 	tests: boolean;
 	hooks: boolean;
 	ci: boolean;
+	deploy: boolean;
 	vscode: boolean;
 	ai: boolean;
+};
+
+/** Where staging and production run. The API always runs on the team's own servers. */
+export type Hosting = {
+	// On the server, the database runs in Docker next to the API; managed means a connection string in the secrets.
+	database: 'server' | 'managed';
+};
+
+export const databaseHostingLabels: Record<Hosting['database'], string> = {
+	server: 'on the server',
+	managed: 'managed',
 };
 
 export type Answers = {
@@ -117,6 +129,7 @@ export type Answers = {
 	databases: Database[];
 	auth: Auth;
 	extras: Extras;
+	hosting: Hosting;
 	packageManager: PackageManager;
 	branches: string[];
 	github: {
@@ -135,6 +148,12 @@ export const defaultExtras: Extras = {
 	tests: true,
 	hooks: true,
 	ci: true,
+	deploy: true,
 	vscode: true,
 	ai: true,
 };
+
+/** Deploying needs something to run on the servers: for now, the API. */
+export function deploys(answers: Answers): boolean {
+	return answers.extras.deploy && answers.apps.some((app) => app.kind === 'backend');
+}

@@ -266,6 +266,7 @@ function nonInteractiveAnswers(
 		...fromFile,
 		name: finalName,
 		extras: { ...defaults.extras, ...fromFile.extras },
+		hosting: { ...defaults.hosting, ...fromFile.hosting },
 		github: { ...defaults.github, ...fromFile.github },
 		secrets: { ...defaults.secrets, ...fromFile.secrets },
 	};
