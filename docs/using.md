@@ -2,7 +2,7 @@
 
 ```sh
 pnpm create @webgeeks-pl/starter            # asks everything
-pnpm create @webgeeks-pl/starter my-app -y  # defaults: Angular + ASP.NET + PostgreSQL, with an example
+pnpm create @webgeeks-pl/starter my-app -y  # defaults: Angular with Spartan UI + ASP.NET + PostgreSQL, with an example
 ```
 
 `npm create`, `yarn create` and `bun create` work too. Which package manager the new project uses is a question of

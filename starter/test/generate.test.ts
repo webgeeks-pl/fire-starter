@@ -141,6 +141,17 @@ const variants: Record<string, Answers> = {
 			aspnetApp(),
 		],
 	}),
+	'angular without a component library': answers({
+		apps: [
+			{
+				kind: 'frontend',
+				framework: 'angular',
+				name: 'web',
+				options: { styling: 'tailwind', uiLibrary: 'none', rendering: 'spa', i18n: 'none' },
+			},
+			aspnetApp(),
+		],
+	}),
 	'angular with spartan ui': answers({
 		apps: [
 			{
@@ -471,7 +482,7 @@ describe('several frontends', () => {
 
 describe('spartan ui', () => {
 	const spartan = generate(variants['angular with spartan ui']!).render();
-	const plain = generate(variants['full example']!).render();
+	const plain = generate(variants['angular without a component library']!).render();
 
 	it('copies the components and maps their import paths', () => {
 		expect(spartan.has('web/libs/ui/button/src/lib/hlm-button.ts')).toBe(true);

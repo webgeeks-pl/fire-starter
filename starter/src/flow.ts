@@ -82,7 +82,7 @@ async function askContent(initial: Content): Promise<Content> {
 
 const angularDefaults: AngularApp['options'] = {
 	styling: 'tailwind',
-	uiLibrary: 'none',
+	uiLibrary: 'spartan',
 	rendering: 'spa',
 	i18n: 'none',
 };
