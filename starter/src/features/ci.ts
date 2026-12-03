@@ -237,23 +237,27 @@ ${dockerfiles.map((file) => `      - run: docker build --file ${file} .`).join('
 function vulnerabilityWorkflow(ctx: Context): string {
 	const scans: string[] = [];
 	if (ctx.hasCsharp) {
-		scans.push(`          echo '### .NET' >> report.md
-          dotnet list ${ctx.csharp.solution} package --vulnerable --include-transitive > dotnet.txt 2>&1 || true
-          if grep -q 'has the following vulnerable packages' dotnet.txt; then
-            echo '\`\`\`' >> report.md; grep -E '^\\s+[>|]|has the following' dotnet.txt >> report.md; echo '\`\`\`' >> report.md
-            found=1
-          else
-            echo 'Nothing found.' >> report.md
-          fi`);
+		scans.push(`          dotnet list ${ctx.csharp.solution} package --vulnerable --include-transitive > dotnet.txt 2>&1 || true
+          {
+            echo '### .NET'
+            if grep -q 'has the following vulnerable packages' dotnet.txt; then
+              echo '\`\`\`'; grep -E '^\\s+[>|]|has the following' dotnet.txt; echo '\`\`\`'
+              found=1
+            else
+              echo 'Nothing found.'
+            fi
+          } >> report.md`);
 	}
 	if (ctx.hasJs) {
-		scans.push(`          echo '### JavaScript' >> report.md
-          if ! ${ctx.pm.audit} > js.txt 2>&1; then
-            echo '\`\`\`' >> report.md; head -c 50000 js.txt >> report.md; echo '\`\`\`' >> report.md
-            found=1
-          else
-            echo 'Nothing found.' >> report.md
-          fi`);
+		scans.push(`          {
+            echo '### JavaScript'
+            if ! ${ctx.pm.audit} > js.txt 2>&1; then
+              echo '\`\`\`'; head -c 50000 js.txt; echo '\`\`\`'
+              found=1
+            else
+              echo 'Nothing found.'
+            fi
+          } >> report.md`);
 	}
 
 	return `name: Vulnerable dependencies
@@ -279,6 +283,7 @@ ${setupSteps(ctx, '      ')}
         id: scan
         run: |
           found=0
+          # shellcheck disable=SC2016 # Markdown code, not a command.
           echo 'Found by the weekly scan. Run \`just audit\` locally for details.' > report.md
 ${scans.join('\n')}
           echo "found=$found" >> "$GITHUB_OUTPUT"

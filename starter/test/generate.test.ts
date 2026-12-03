@@ -649,7 +649,9 @@ describe('deploying frontends', () => {
 	it('deploys to Cloudflare with a Worker that passes /api on', () => {
 		const files = generate(variants['web on cloudflare']!).render();
 		const steps = JSON.stringify(workflow(files).jobs.web.steps);
-		expect(steps).toContain('--name demo-shop-web-$ENVIRONMENT --var API_URL:$API_URL');
+		expect(steps).toContain(
+			'--name \\"demo-shop-web-$ENVIRONMENT\\" --var \\"API_URL:$API_URL\\"',
+		);
 		expect(files.get('web/wrangler.jsonc')).toContain('"run_worker_first": ["/api/*"]');
 		expect(files.get('web/cloudflare/worker.js')).toContain('env.API_URL');
 	});

@@ -924,7 +924,7 @@ ${checkSettings([
 ${setupSteps(ctx, '      ', true)}
 ${settingsStep(app)}
       - run: ${ctx.pm.run(app, 'build')}
-      - run: ${ctx.pm.dlx(`wrangler@${deployTools.wrangler} deploy --config ${app.name}/wrangler.jsonc --name ${ctx.answers.name}-${app.name}-$ENVIRONMENT${proxiesApi ? ' --var API_URL:$API_URL' : ''}`)}
+      - run: ${ctx.pm.dlx(`wrangler@${deployTools.wrangler} deploy --config ${app.name}/wrangler.jsonc --name "${ctx.answers.name}-${app.name}-$ENVIRONMENT"${proxiesApi ? ' --var "API_URL:$API_URL"' : ''}`)}
 `;
 }
 
