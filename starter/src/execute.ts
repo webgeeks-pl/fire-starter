@@ -194,19 +194,63 @@ async function createGitHubRepo(answers: Answers, target: string, report: Report
 	);
 	for (const user of answers.github.collaborators) {
 		if (user.toLowerCase() !== owner.toLowerCase()) {
-			await gh(
-				`Inviting ${user}`,
-				[
-					'api',
-					'-X',
-					'PUT',
-					`repos/${slug}/collaborators/${user}`,
-					'-f',
-					'permission=push',
-				],
-				true,
-			);
+			await invite(user, slug, env, target, report);
 		}
+	}
+}
+
+async function invite(
+	user: string,
+	slug: string,
+	ownerEnv: NodeJS.ProcessEnv,
+	target: string,
+	report: Reporter,
+): Promise<void> {
+	const label = `Inviting ${user}`;
+	report.step(label);
+	const sent = await run(
+		'gh',
+		[
+			'api',
+			'-X',
+			'PUT',
+			`repos/${slug}/collaborators/${user}`,
+			'-f',
+			'permission=push',
+			'--jq',
+			'.id // empty',
+		],
+		{ cwd: target, env: ownerEnv },
+	);
+	if (sent.code !== 0) {
+		report.warn(`${label} didn't work:\n${tail(sent.output)}`);
+		return;
+	}
+	const invitation = sent.output.trim();
+	// No invitation means GitHub added them straight away (they already had access).
+	if (!invitation) {
+		report.done(`Added ${user}`);
+		return;
+	}
+	// When that account is also logged in to gh here (often a second account of the same person), accept for them
+	// with its own token, so only people on other machines have an email to click.
+	const token = await run('gh', ['auth', 'token', '--user', user]);
+	if (token.code !== 0) {
+		report.done(`Invited ${user}`);
+		return;
+	}
+	const accepted = await run(
+		'gh',
+		['api', '-X', 'PATCH', `user/repository_invitations/${invitation}`],
+		{
+			cwd: target,
+			env: { GH_TOKEN: token.output.trim() },
+		},
+	);
+	if (accepted.code === 0) {
+		report.done(`Added ${user} (accepted with their gh login on this machine)`);
+	} else {
+		report.done(`Invited ${user}`);
 	}
 }
 

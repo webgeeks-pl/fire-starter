@@ -50,3 +50,5 @@ Things that mustn't be in a public npm package (GitHub accounts, collaborators, 
 ```
 
 The starter asks for collaborators once and saves them there. The account `gh` is logged in with is always added.
+Collaborators get an email invitation, except accounts also logged in to `gh` on your machine (`gh auth login`
+adds a second one): the starter accepts those for you.
