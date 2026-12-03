@@ -70,7 +70,7 @@ function addApp(ctx: Context, app: AngularApp): void {
 		name: app.name,
 		params: '*args',
 		doc: `Run only ${app.name}; pass --open to open a browser`,
-		lines: [`pnpm --filter ${app.name} start {{ args }}`],
+		lines: [ctx.pm.run(app, 'start', '{{ args }}')],
 	});
 	project.addRecipe({
 		group: 'tools',
@@ -78,12 +78,12 @@ function addApp(ctx: Context, app: AngularApp): void {
 		params: '*args',
 		doc: 'Run any Angular CLI command, e.g. just ng generate component products/list',
 		workingDirectory: dir,
-		lines: ['pnpm exec ng {{ args }}'],
+		lines: [ctx.pm.exec('ng {{ args }}')],
 	});
-	project.addCheck('build', `pnpm --filter ${app.name} build`);
-	project.addCheck('lint', `pnpm --filter ${app.name} lint`);
+	project.addCheck('build', ctx.pm.run(app, 'build'));
+	project.addCheck('lint', ctx.pm.run(app, 'lint'));
 	if (ctx.answers.extras.tests) {
-		project.addCheck('test', `pnpm --filter ${app.name} test`);
+		project.addCheck('test', ctx.pm.run(app, 'test'));
 	}
 }
 
@@ -279,7 +279,7 @@ function packageJson(ctx: Context, app: AngularApp): Record<string, unknown> {
 		tslib: node.tslib,
 	};
 	if (ctx.contract) {
-		dependencies[`@${ctx.answers.name}/api-client`] = 'workspace:*';
+		dependencies[`@${ctx.answers.name}/api-client`] = ctx.pm.workspaceDependency;
 	}
 
 	const scripts: Record<string, string> = {
@@ -313,7 +313,11 @@ function angularJson(ctx: Context, app: AngularApp, styleExt: string): Record<st
 	return {
 		$schema: './node_modules/@angular/cli/lib/config/schema.json',
 		version: 1,
-		cli: { packageManager: 'pnpm', analytics: false, schematicCollections: ['angular-eslint'] },
+		cli: {
+			packageManager: ctx.pm.name,
+			analytics: false,
+			schematicCollections: ['angular-eslint'],
+		},
 		newProjectRoot: 'projects',
 		projects: {
 			[app.name]: {

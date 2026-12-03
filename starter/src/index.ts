@@ -22,7 +22,8 @@ import {
 	summary,
 } from './flow.ts';
 import { generate } from './generate.ts';
-import { type Answers, databaseLabels } from './model.ts';
+import { type Answers, databaseLabels, packageManagerLabels } from './model.ts';
+import { packageManager } from './package-manager.ts';
 import { validateProjectName } from './naming.ts';
 
 const help = `Usage: pnpm create @webgeeks-pl/starter [name] [options]
@@ -89,6 +90,7 @@ async function main(): Promise<void> {
 		p.note(summary(answers), 'Creating');
 	}
 
+	await checkPackageManager(answers);
 	const target = resolve(answers.name);
 	const project = generate(answers);
 
@@ -152,7 +154,6 @@ async function preflight(): Promise<void> {
 	}
 	const tools = [
 		{ name: 'git', args: ['--version'], need: 'required' },
-		{ name: 'pnpm', args: ['--version'], need: 'for JavaScript apps (corepack enable)' },
 		{ name: 'dotnet', args: ['--version'], need: 'for C# apps' },
 		{ name: 'docker', args: ['--version'], need: 'for databases and API tests' },
 		{ name: 'just', args: ['--version'], need: 'to run the project afterwards' },
@@ -166,6 +167,19 @@ async function preflight(): Promise<void> {
 	}
 	for (const tool of missing) {
 		p.log.warn(`${tool.name} wasn't found: needed ${tool.need}.`);
+	}
+}
+
+// After the questions: only the chosen one has to be there.
+async function checkPackageManager(answers: Answers): Promise<void> {
+	if (!answers.apps.some((app) => app.kind === 'frontend')) {
+		return;
+	}
+	const pm = packageManager(answers.packageManager);
+	if ((await run(pm.name, ['--version'])).code !== 0) {
+		throw new Error(
+			`${pm.name} wasn't found, and the JavaScript apps need it (${pm.setupHint}).`,
+		);
 	}
 }
 
@@ -238,6 +252,11 @@ function nonInteractiveAnswers(
 	const unknown = databases.filter((db) => !(db in databaseLabels));
 	if (unknown.length > 0) {
 		throw new Error(`Unknown database in ${file}: ${unknown.join(', ')}`);
+	}
+	if (fromFile.packageManager && !(fromFile.packageManager in packageManagerLabels)) {
+		throw new Error(
+			`Unknown packageManager in ${file}: ${fromFile.packageManager} (pnpm, npm, yarn or bun)`,
+		);
 	}
 	if (databases.filter((db) => db !== 'redis').length > 1) {
 		throw new Error(`Choose one SQL database in ${file}; Redis can go with any of them.`);

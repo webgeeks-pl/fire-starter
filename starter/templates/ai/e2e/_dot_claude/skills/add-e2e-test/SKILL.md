@@ -21,4 +21,4 @@ End-to-end tests cover whole user flows in a real browser against the real API. 
 `just test-e2e` starts the API and the frontend if they aren't running, and reuses them if they are (e.g. from `just dev`).
 The database must be up: `just db-up`.
 
-Debug a failure: `cd <%= webDir %> && pnpm exec playwright test <file> --ui`.
+Debug a failure: `cd <%= webDir %> && <%= exec %>playwright test <file> --ui`.

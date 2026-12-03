@@ -33,6 +33,6 @@ Vitest via `ng test`. Put `<name>.spec.ts` next to the file. No `.only`/`fit` (t
 
 ## Verify (cheapest first)
 
-1. `cd <%= webDir %> && pnpm exec ng test --watch=false --include 'src/app/features/<feature>/**'`
-2. `cd <%= webDir %> && pnpm exec ng lint`
-3. `pnpm --filter <%= webDir %> build` when routes, config or types changed
+1. `cd <%= webDir %> && <%= exec %>ng test --watch=false --include 'src/app/features/<feature>/**'`
+2. `cd <%= webDir %> && <%= exec %>ng lint`
+3. `<%= webBuild %>` when routes, config or types changed

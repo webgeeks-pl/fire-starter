@@ -35,7 +35,14 @@ func Run(p *project.Project) error {
 	checkVersion(add, "just", []string{"--version"}, 1, 44, "Install just 1.44+: https://just.systems (or ./geek secrets setup)")
 	if hasJS {
 		checkVersion(add, "node", []string{"--version"}, 24, 15, "Install Node 24.15+: https://nodejs.org")
-		add(run.Exists("pnpm"), "pnpm", "Run once:  corepack enable")
+		switch pm := p.PackageManager(); pm {
+		case "npm":
+			// Comes with Node.
+		case "bun":
+			add(run.Exists("bun"), "bun", "Install Bun: https://bun.sh")
+		default:
+			add(run.Exists(pm), pm, "Run once:  corepack enable")
+		}
 		add(p.Exists("node_modules"), "JS packages installed", "just install")
 	}
 	if hasDotnet {

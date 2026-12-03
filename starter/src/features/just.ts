@@ -73,7 +73,7 @@ function addCommonRecipes(ctx: Context): void {
 	const add = (recipe: Recipe) => project.addRecipe(recipe);
 
 	const install = [
-		...(ctx.hasJs ? ['pnpm install'] : []),
+		...(ctx.hasJs ? [ctx.pm.install] : []),
 		...(ctx.hasDatabase && ctx.hasCsharp ? ['dotnet tool restore'] : []),
 		...(ctx.hasCsharp ? [`dotnet restore ${ctx.csharp.solution}`] : []),
 	];
@@ -186,13 +186,13 @@ function addCommonRecipes(ctx: Context): void {
 
 	const outdated = [
 		...(ctx.hasCsharp ? [`-dotnet list ${ctx.csharp.solution} package --outdated`] : []),
-		...(ctx.hasJs ? ['-pnpm outdated -r'] : []),
+		...(ctx.hasJs ? [`-${ctx.pm.outdated}`] : []),
 	];
 	const audit = [
 		...(ctx.hasCsharp
 			? [`-dotnet list ${ctx.csharp.solution} package --vulnerable --include-transitive`]
 			: []),
-		...(ctx.hasJs ? ['-pnpm audit --prod'] : []),
+		...(ctx.hasJs ? [`-${ctx.pm.audit}`] : []),
 	];
 	add({
 		group: 'maintenance',

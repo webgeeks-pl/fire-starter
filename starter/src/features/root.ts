@@ -1,4 +1,5 @@
 import type { Context } from '../context.ts';
+import { argv } from '../package-manager.ts';
 import { node } from '../versions.ts';
 
 export function root(ctx: Context): void {
@@ -57,7 +58,8 @@ export function root(ctx: Context): void {
 		project.addFile(
 			'.prettierignore',
 			[
-				'pnpm-lock.yaml',
+				ctx.pm.lockfile,
+				...(ctx.pm.name === 'yarn' ? ['.yarn/'] : []),
 				'**/dist/',
 				'**/.angular/',
 				'**/.next/',
@@ -72,9 +74,9 @@ export function root(ctx: Context): void {
 				'',
 			].join('\n'),
 		);
-		project.addCheck('fmt', 'pnpm exec prettier --write .');
-		project.addCheck('fmtCheck', 'pnpm exec prettier --check .');
-		project.addCommand({ label: 'Installing JS packages', command: 'pnpm', args: ['install'] });
+		project.addCheck('fmt', ctx.pm.exec('prettier --write .'));
+		project.addCheck('fmtCheck', ctx.pm.exec('prettier --check .'));
+		project.addCommand({ label: 'Installing JS packages', ...argv(ctx.pm.install) });
 	}
 
 	project.addFile('README.md', readme(ctx));
@@ -94,7 +96,7 @@ function addPackageJson(ctx: Context): void {
 	project.mergeJson('package.json', {
 		name: answers.name,
 		private: true,
-		packageManager: `pnpm@${node.pnpm}`,
+		...(ctx.pm.packageManagerField ? { packageManager: ctx.pm.packageManagerField } : {}),
 		engines: { node: '>=24.15' },
 		// Kept for habit: they hand over to just, so there's still one place that defines each command.
 		scripts: {
@@ -106,6 +108,22 @@ function addPackageJson(ctx: Context): void {
 	});
 
 	const packages = [...ctx.frontends.map((app) => app.name), ...(ctx.contract ? ['libs/*'] : [])];
+	if (ctx.pm.name !== 'pnpm') {
+		project.mergeJson('package.json', { workspaces: packages });
+	}
+	if (ctx.pm.name === 'npm') {
+		// Some plugins lag behind ESLint majors in their declared peers (eslint-plugin-jsx-a11y and ESLint 10).
+		// pnpm, Yarn and Bun warn about that; npm refuses to install.
+		project.addFile('.npmrc', 'legacy-peer-deps=true\n');
+	}
+	if (ctx.pm.name === 'yarn') {
+		// Yarn's default Plug'n'Play breaks tools that look for node_modules (Angular, Next.js, editors).
+		project.addFile('.yarnrc.yml', 'nodeLinker: node-modules\n');
+		project.addLines('.gitignore', ['', '# Yarn', '.yarn/', '.pnp.*']);
+	}
+	if (ctx.pm.name !== 'pnpm') {
+		return;
+	}
 	project.addFile(
 		'pnpm-workspace.yaml',
 		[
@@ -210,7 +228,11 @@ function readme(ctx: Context): string {
 		needs.push('.NET 10 SDK');
 	}
 	if (ctx.hasJs) {
-		needs.push('Node 24.15+ and pnpm (`corepack enable`)');
+		needs.push(
+			ctx.pm.name === 'npm'
+				? 'Node 24.15+'
+				: `Node 24.15+ and ${ctx.pm.name} (${ctx.pm.setupHint})`,
+		);
 	}
 	if (ctx.hasDatabase) {
 		needs.push('Docker');

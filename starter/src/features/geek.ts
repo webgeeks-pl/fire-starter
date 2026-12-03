@@ -46,12 +46,18 @@ export function geek(ctx: Context): void {
 		});
 	}
 	if (ctx.contract) {
-		dev.push({ name: 'contract', run: `pnpm --filter @${answers.name}/api-client watch` });
+		dev.push({
+			name: 'contract',
+			run: ctx.pm.run(
+				{ dir: 'libs/api-client', name: `@${answers.name}/api-client` },
+				'watch',
+			),
+		});
 	}
 	for (const app of ctx.frontends) {
 		dev.push({
 			name: app.name,
-			run: `pnpm --filter ${app.name} ${devScript(app)}`,
+			run: ctx.pm.run(app, devScript(app)),
 			ready: `http://localhost:${ctx.ports.get(app.name)}`,
 		});
 	}
@@ -61,6 +67,7 @@ export function geek(ctx: Context): void {
 		release: geekVersion.release,
 		project: answers.name,
 		branches: answers.branches,
+		...(ctx.hasJs ? { packageManager: ctx.pm.name } : {}),
 		secrets: {
 			...(answers.secrets.repoUrl ? { repo: answers.secrets.repoUrl } : {}),
 			environments: ['dev'],

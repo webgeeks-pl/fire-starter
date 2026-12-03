@@ -90,7 +90,7 @@ api.use({
 		name: app.name,
 		params: '*args',
 		doc: `Run only ${app.name}; pass --open to open a browser`,
-		lines: [`pnpm --filter ${app.name} start {{ args }}`],
+		lines: [ctx.pm.run(app, 'start', '{{ args }}')],
 	});
 	if (shadcn) {
 		project.addRecipe({
@@ -99,13 +99,13 @@ api.use({
 			params: '*args',
 			doc: 'Add shadcn/ui components, e.g. just shadcn add dialog',
 			workingDirectory: dir,
-			lines: ['pnpm dlx shadcn@latest {{ args }}'],
+			lines: [ctx.pm.dlx('shadcn@latest {{ args }}')],
 		});
 	}
-	project.addCheck('build', `pnpm --filter ${app.name} build`);
-	project.addCheck('lint', `pnpm --filter ${app.name} lint`);
+	project.addCheck('build', ctx.pm.run(app, 'build'));
+	project.addCheck('lint', ctx.pm.run(app, 'lint'));
 	if (ctx.answers.extras.tests) {
-		project.addCheck('test', `pnpm --filter ${app.name} test`);
+		project.addCheck('test', ctx.pm.run(app, 'test'));
 	}
 }
 
@@ -369,7 +369,7 @@ function packageJson(ctx: Context, app: ReactApp): Record<string, unknown> {
 		...authDependencies(ctx),
 	};
 	if (ctx.contract) {
-		dependencies[`@${ctx.answers.name}/api-client`] = 'workspace:*';
+		dependencies[`@${ctx.answers.name}/api-client`] = ctx.pm.workspaceDependency;
 		dependencies['@tanstack/react-query'] = node.tanstackQuery;
 		dependencies['openapi-fetch'] = node.openapiFetch;
 	}

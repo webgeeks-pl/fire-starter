@@ -22,7 +22,8 @@ export async function run(
 	return new Promise((resolve) => {
 		const child = spawn(command, args, {
 			cwd: options.cwd,
-			env: { ...process.env, ...options.env },
+			// Corepack would otherwise stop to ask before downloading the pinned pnpm or Yarn.
+			env: { ...process.env, COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', ...options.env },
 			// Windows can only find pnpm.cmd, dotnet.exe and friends through the shell.
 			shell: process.platform === 'win32',
 			stdio: ['ignore', 'pipe', 'pipe'],

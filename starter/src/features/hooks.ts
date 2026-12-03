@@ -1,4 +1,5 @@
 import type { Context } from '../context.ts';
+import type { Pm } from '../package-manager.ts';
 import type { FrontendApp } from '../model.ts';
 
 export function hooks(ctx: Context): void {
@@ -10,11 +11,11 @@ export function hooks(ctx: Context): void {
 	project.copyTemplate(ctx.template('hooks'), '.githooks', ctx.vars);
 	project.addFile('.githooks/config', config(ctx));
 	if (ctx.hasJs) {
-		project.addFile('.githooks/pre-commit.d/30-prettier', prettierCheck());
+		project.addFile('.githooks/pre-commit.d/30-prettier', prettierCheck(ctx.pm));
 		for (const app of ctx.frontends) {
 			project.addFile(
 				`.githooks/pre-commit.d/40-eslint-${app.name}`,
-				eslintCheck(app.name, lintedExtensions[app.framework]),
+				eslintCheck(ctx.pm, app.name, lintedExtensions[app.framework]),
 			);
 		}
 	}
@@ -28,7 +29,9 @@ export function hooks(ctx: Context): void {
 	// Hooks switch themselves on during the first install, so nobody has to remember a setup step.
 	const enable = 'git config core.hooksPath .githooks';
 	if (ctx.hasJs) {
-		project.mergeJson('package.json', { scripts: { prepare: `${enable} || true` } });
+		project.mergeJson('package.json', {
+			scripts: { [ctx.pm.afterInstallScript]: `${enable} || true` },
+		});
 	}
 	if (ctx.hasCsharp) {
 		project.addFile(
@@ -67,7 +70,7 @@ BAN_CO_AUTHORS=1
 `;
 }
 
-function prettierCheck(): string {
+function prettierCheck(pm: Pm): string {
 	return `# Formatting is checked, not fixed: rewriting files during a commit would mix unstaged edits into it.
 files=$(printf '%s\\n' "$STAGED_FILES" | grep -E '\\.(ts|js|mjs|json|html|css|scss|md|yaml|yml)$')
 [ -z "$files" ] && exit 0
@@ -80,7 +83,7 @@ set --
 while IFS= read -r f; do set -- "$@" "$f"; done <<FILES
 $files
 FILES
-if ! pnpm exec prettier --check --log-level warn --ignore-unknown "$@"; then
+if ! ${pm.exec('prettier')} --check --log-level warn --ignore-unknown "$@"; then
 	red "Some staged files aren't formatted."
 	echo "Fix with:  just fmt   then stage the result."
 	exit 1
@@ -95,7 +98,7 @@ const lintedExtensions: Record<FrontendApp['framework'], string> = {
 	astro: 'ts|astro',
 };
 
-function eslintCheck(dir: string, extensions: string): string {
+function eslintCheck(pm: Pm, dir: string, extensions: string): string {
 	return `files=$(printf '%s\\n' "$STAGED_FILES" | grep -E '^${dir}/.+\\.(${extensions})$')
 [ -z "$files" ] && exit 0
 if [ ! -d ${dir}/node_modules ]; then
@@ -110,9 +113,9 @@ $files
 FILES
 [ $# -eq 1 ] && noun=file || noun=files
 echo "› Linting $# staged $noun in ${dir}…"
-if ! (cd ${dir} && pnpm exec eslint --max-warnings=0 --no-warn-ignored "$@"); then
+if ! (cd ${dir} && ${pm.exec('eslint')} --max-warnings=0 --no-warn-ignored "$@"); then
 	red "ESLint found problems in ${dir}."
-	echo "Many fix themselves with:  cd ${dir} && pnpm exec eslint --fix <file>"
+	echo "Many fix themselves with:  cd ${dir} && ${pm.exec('eslint')} --fix <file>"
 	exit 1
 fi
 `;
@@ -131,7 +134,7 @@ if ! dotnet build ${apiDir} -nologo -v quiet >/dev/null 2>&1; then
 	printf '\\n\\033[33m%s\\033[0m\\n' "Skipped the contract check: the API doesn't build right now (or dotnet watch holds it). CI checks it."
 	exit 0
 fi
-pnpm --filter @${ctx.answers.name}/api-client generate >/dev/null 2>&1
+${ctx.pm.run({ dir: 'libs/api-client', name: `@${ctx.answers.name}/api-client` }, 'generate')} >/dev/null 2>&1
 if ! git diff --quiet -- libs/api-client || [ -n "$(git ls-files --others --exclude-standard -- libs/api-client)" ]; then
 	red "Your C# changes changed the API contract, and libs/api-client was regenerated."
 	echo "Review and stage it:  git add libs/api-client"

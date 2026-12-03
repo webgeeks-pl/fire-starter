@@ -53,9 +53,7 @@ function gettingStarted(ctx: Context): Doc {
 		tools.push('- [.NET 10 SDK](https://dotnet.microsoft.com/download)');
 	}
 	if (ctx.hasJs) {
-		tools.push(
-			'- [Node 24.15 or newer](https://nodejs.org), then `corepack enable` once, which provides the right pnpm',
-		);
+		tools.push(nodePrerequisite(ctx));
 	}
 	// SQLite is a file and the API tests without a database start nothing, so only these need Docker.
 	if (ctx.hasCompose) {
@@ -108,6 +106,17 @@ It checks every prerequisite and tells you how to fix what's missing.
 	};
 }
 
+function nodePrerequisite(ctx: Context): string {
+	const node = '- [Node 24.15 or newer](https://nodejs.org)';
+	if (ctx.pm.name === 'npm') {
+		return `${node}, which comes with npm`;
+	}
+	if (ctx.pm.name === 'bun') {
+		return `${node}, and [Bun](https://bun.sh) to install packages (Node still runs the apps)`;
+	}
+	return `${node}, then \`corepack enable\` once, which provides the ${ctx.pm.name} version in package.json`;
+}
+
 function dailyWork(ctx: Context): Doc {
 	const rows = [
 		'| `just dev` | Start everything. Ctrl+C stops it all' +
@@ -146,7 +155,7 @@ Every command starts with \`just\`, and \`just\` alone lists them all, grouped. 
 |---|---|
 ${rows.join('\n')}
 
-The \`package.json\` scripts (\`pnpm dev\`, \`pnpm build\`, \`pnpm test\`) do the same thing, for habit's sake.
+The \`package.json\` scripts (\`${ctx.pm.runHere('dev')}\`, \`${ctx.pm.runHere('build')}\`, \`${ctx.pm.runHere('test')}\`) do the same thing, for habit's sake.
 
 ## Editors
 

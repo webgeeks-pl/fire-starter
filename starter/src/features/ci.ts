@@ -8,6 +8,7 @@ const actions = {
 	setupNode: 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0',
 	setupDotnet: 'actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0',
 	setupPnpm: 'pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1',
+	setupBun: 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0',
 	setupJust: 'extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0',
 	cache: 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0',
 	uploadArtifact: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2',
@@ -106,12 +107,29 @@ function setupSteps(ctx: Context, indent: string): string {
     restore-keys: nuget-`);
 	}
 	if (ctx.hasJs) {
-		steps.push(`- uses: ${actions.setupPnpm}`);
+		const pm = ctx.pm.name;
+		if (pm === 'pnpm') {
+			steps.push(`- uses: ${actions.setupPnpm}`);
+		}
+		if (pm === 'yarn') {
+			// Before setup-node: its cache step asks Yarn where the cache is.
+			steps.push('- run: corepack enable');
+		}
+		// Bun only installs; Node runs the apps, as it does in production.
 		steps.push(`- uses: ${actions.setupNode}
   with:
-    node-version: 24
-    cache: pnpm`);
-		steps.push('- run: pnpm install --frozen-lockfile');
+    node-version: 24${pm === 'bun' ? '' : `\n    cache: ${pm}`}`);
+		if (pm === 'bun') {
+			steps.push(`- uses: ${actions.setupBun}
+  with:
+    bun-version-file: package.json`);
+			steps.push(`- uses: ${actions.cache}
+  with:
+    path: ~/.bun/install/cache
+    key: bun-\${{ hashFiles('bun.lock') }}
+    restore-keys: bun-`);
+		}
+		steps.push(`- run: ${ctx.pm.ciInstall}`);
 	}
 	if (ctx.hasCsharp) {
 		steps.push(
@@ -176,11 +194,11 @@ ${usesConfigJson(web) ? `      - run: cp ${web.name}/public/config.example.json 
         uses: ${actions.cache}
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-\${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-\${{ hashFiles('${ctx.pm.lockfile}') }}
       - if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pnpm --filter ${web.name} exec playwright install --with-deps chromium
+        run: ${ctx.pm.execIn(web, 'playwright install --with-deps chromium')}
       - if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: pnpm --filter ${web.name} exec playwright install-deps chromium
+        run: ${ctx.pm.execIn(web, 'playwright install-deps chromium')}
 ${startKeycloak(ctx)}      - run: just test-e2e
         env:
           CI: true
@@ -209,8 +227,8 @@ function vulnerabilityWorkflow(ctx: Context): string {
 	}
 	if (ctx.hasJs) {
 		scans.push(`          echo '### JavaScript' >> report.md
-          if ! pnpm audit --prod > pnpm.txt 2>&1; then
-            echo '\`\`\`' >> report.md; head -c 50000 pnpm.txt >> report.md; echo '\`\`\`' >> report.md
+          if ! ${ctx.pm.audit} > js.txt 2>&1; then
+            echo '\`\`\`' >> report.md; head -c 50000 js.txt >> report.md; echo '\`\`\`' >> report.md
             found=1
           else
             echo 'Nothing found.' >> report.md

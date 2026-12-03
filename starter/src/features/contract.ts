@@ -1,4 +1,5 @@
 import type { Context } from '../context.ts';
+import { argv } from '../package-manager.ts';
 import { node } from '../versions.ts';
 
 export function contract(ctx: Context): void {
@@ -9,6 +10,7 @@ export function contract(ctx: Context): void {
 	const backend = ctx.backends[0]!;
 	const apiDir = ctx.csharp.projectDir(backend);
 	const pkg = `@${answers.name}/api-client`;
+	const contractPackage = { dir: 'libs/api-client', name: pkg };
 
 	project.copyTemplate(ctx.template('libs-api-client'), 'libs/api-client', ctx.vars);
 	project.mergeJson('libs/api-client/package.json', {
@@ -30,7 +32,7 @@ export function contract(ctx: Context): void {
 		group: 'contract',
 		name: 'contract',
 		doc: 'Regenerate the TypeScript types from the C# API (builds do this too)',
-		lines: [`dotnet build ${apiDir} -nologo -v quiet`, `pnpm --filter ${pkg} generate`],
+		lines: [`dotnet build ${apiDir} -nologo -v quiet`, ctx.pm.run(contractPackage, 'generate')],
 	});
 	project.addRecipe({
 		group: 'contract',
@@ -47,7 +49,6 @@ export function contract(ctx: Context): void {
 	});
 	project.addCommand({
 		label: 'Generating TypeScript types',
-		command: 'pnpm',
-		args: ['--filter', pkg, 'generate'],
+		...argv(ctx.pm.run(contractPackage, 'generate')),
 	});
 }

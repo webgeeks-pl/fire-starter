@@ -8,6 +8,7 @@ import {
 	sqlDatabaseOf,
 } from './model.ts';
 import { toPascalCase, toSnakeCase } from './naming.ts';
+import { packageManager, type Pm } from './package-manager.ts';
 import { Project, type Vars } from './project.ts';
 
 // Resolves the same way from src/ (development) and dist/ (published package).
@@ -29,6 +30,8 @@ export type Context = {
 	/** Whether anything runs in Docker for local development (SQLite is a file, so it doesn't). */
 	hasCompose: boolean;
 	contract: boolean;
+	/** The JavaScript package manager: every install, script and tool runs through it. */
+	pm: Pm;
 	ports: Map<string, number>;
 	csharp: {
 		solution: string;
@@ -75,6 +78,7 @@ export function createContext(answers: Answers): Context {
 			sql === 'postgres' ||
 			sql === 'sqlserver' ||
 			(hasCsharp && answers.auth === 'oidc'),
+		pm: packageManager(answers.packageManager),
 		// Astro sites get content from a CMS, not the API, so they alone don't need the contract.
 		contract: hasCsharp && frontends.some((app) => app.framework !== 'astro'),
 		ports,

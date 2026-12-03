@@ -31,17 +31,44 @@ type DevStep struct {
 }
 
 type Config struct {
-	Version  string    `json:"version"`
-	Release  string    `json:"release"`
-	Project  string    `json:"project"`
-	Branches []string  `json:"branches,omitempty"`
-	Secrets  Secrets   `json:"secrets"`
-	Dev      []DevStep `json:"dev"`
+	Version  string   `json:"version"`
+	Release  string   `json:"release"`
+	Project  string   `json:"project"`
+	Branches []string `json:"branches,omitempty"`
+	// The JavaScript package manager; projects made before the choice existed use pnpm.
+	PackageManager string    `json:"packageManager,omitempty"`
+	Secrets        Secrets   `json:"secrets"`
+	Dev            []DevStep `json:"dev"`
 }
 
 type Project struct {
 	Root   string
 	Config Config
+}
+
+// PackageManager is the JavaScript package manager the project uses: pnpm, npm, yarn or bun.
+func (p *Project) PackageManager() string {
+	if p.Config.PackageManager == "" {
+		return "pnpm"
+	}
+	return p.Config.PackageManager
+}
+
+// Exec is the command that runs an installed JavaScript tool, like prettier, with the project's package manager.
+func (p *Project) Exec(tool string, args ...string) []string {
+	var prefix []string
+	switch p.PackageManager() {
+	case "npm":
+		// --no: fail rather than download a tool that should have been installed.
+		prefix = []string{"npm", "exec", "--no", "--"}
+	case "yarn":
+		prefix = []string{"yarn", "exec"}
+	case "bun":
+		prefix = []string{"bun", "run"}
+	default:
+		prefix = []string{"pnpm", "exec"}
+	}
+	return append(append(prefix, tool), args...)
 }
 
 var ErrNotFound = errors.New("no geek.json here or in any parent folder; run geek inside a project")

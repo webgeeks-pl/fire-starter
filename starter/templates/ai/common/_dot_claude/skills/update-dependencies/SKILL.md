@@ -15,7 +15,7 @@ description: Update NuGet and npm packages safely, one group at a time, with che
 Update one group, run the checks, then move on. A group is packages that release together:
 all `@angular/*`, all `Microsoft.AspNetCore.*` and `Microsoft.EntityFrameworkCore.*`, all `@typescript-eslint/*`, etc.
 
-- npm: `pnpm --filter <app> update <package>@<version>`. For Angular majors use `just ng update @angular/core @angular/cli`,
+- npm: `<%= update %>`. For Angular majors use `just ng update @angular/core @angular/cli`,
   which also migrates code.
 - NuGet: change the version in the `.csproj` (or `dotnet add <project> package <name> --version <v>`).
 - A vulnerable package you don't reference directly: update the package that brings it in; only if that's

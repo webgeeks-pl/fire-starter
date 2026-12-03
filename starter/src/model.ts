@@ -84,6 +84,15 @@ export function sqlDatabaseOf(databases: readonly Database[]): SqlDatabase | und
 }
 
 // OIDC develops against Keycloak in Docker and runs against any provider; Supabase uses a hosted project.
+export type PackageManager = 'pnpm' | 'npm' | 'yarn' | 'bun';
+
+export const packageManagerLabels: Record<PackageManager, string> = {
+	pnpm: 'pnpm',
+	npm: 'npm',
+	yarn: 'Yarn',
+	bun: 'Bun',
+};
+
 export type Auth = 'none' | 'oidc' | 'supabase';
 
 export const authLabels: Record<Auth, string> = {
@@ -107,7 +116,7 @@ export type Answers = {
 	databases: Database[];
 	auth: Auth;
 	extras: Extras;
-	packageManager: 'pnpm';
+	packageManager: PackageManager;
 	branches: string[];
 	github: {
 		create: boolean;

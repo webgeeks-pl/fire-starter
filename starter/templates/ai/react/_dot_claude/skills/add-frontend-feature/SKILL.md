@@ -39,6 +39,6 @@ page. No `.only` (the hook blocks it).
 
 ## Verify (cheapest first)
 
-1. `pnpm --filter <%= webDir %> test -- src/app/features/<feature>`
-2. `pnpm --filter <%= webDir %> lint`
-3. `pnpm --filter <%= webDir %> build` (runs the type checker, which the tests don't)
+1. `<%= webTest %> src/app/features/<feature>`
+2. `<%= webLint %>`
+3. `<%= webBuild %>` (runs the type checker, which the tests don't)

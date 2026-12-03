@@ -43,6 +43,6 @@ label. Async server components aren't unit-testable; cover those pages with Play
 
 ## Verify (cheapest first)
 
-1. `pnpm --filter <%= webDir %> test`
-2. `pnpm --filter <%= webDir %> lint`
-3. `pnpm --filter <%= webDir %> build` (type checks, and fails on server/client mistakes)
+1. `<%= webTest %>`
+2. `<%= webLint %>`
+3. `<%= webBuild %>` (type checks, and fails on server/client mistakes)

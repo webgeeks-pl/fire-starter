@@ -5,10 +5,13 @@ pnpm create @webgeeks-pl/starter            # asks everything
 pnpm create @webgeeks-pl/starter my-app -y  # defaults: Angular + ASP.NET + PostgreSQL, with an example
 ```
 
+`npm create`, `yarn create` and `bun create` work too. Which package manager the new project uses is a question of
+its own, not which one ran the starter.
+
 It asks for a name, whether to start with an example or clean, then your apps one at a time. Two or more apps
 make a monorepo; there's no separate question for it. Each app shows its defaults on one line: take them, or
-choose **Customize** to change them. Then databases, sign-in, extras, and GitHub. The summary at the end lets you edit any
-answer before anything is created.
+choose **Customize** to change them. Then databases, sign-in, the package manager, extras, and GitHub. The
+summary at the end lets you edit any answer before anything is created.
 
 ## What it can make
 
@@ -19,6 +22,7 @@ answer before anything is created.
 | Backend  | ASP.NET (controllers or minimal APIs; Scalar or Swagger UI)                                                          |
 | Database | PostgreSQL, SQL Server or SQLite, plus Redis as a cache                                                              |
 | Sign-in  | OpenID Connect (with Keycloak in Docker locally) or Supabase, for Angular, React and Next.js with an API             |
+| Packages | pnpm, npm, Yarn or Bun for the JavaScript apps (Node runs them either way)                                           |
 
 A frontend and a backend together get a typed API contract between them. The example is a small
 Products feature on both sides; it needs a backend with a database, so without one the apps start clean.

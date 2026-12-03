@@ -124,6 +124,16 @@ const variants: Record<string, Answers> = {
 		databases: [],
 		apps: [reactApp('css', 'none')],
 	}),
+	'npm, with react and the contract': answers({
+		packageManager: 'npm',
+		apps: [reactApp('tailwind', 'shadcn'), aspnetApp()],
+	}),
+	'yarn, angular': answers({ packageManager: 'yarn' }),
+	'bun, next.js with keycloak': answers({
+		packageManager: 'bun',
+		auth: 'oidc',
+		apps: [reactApp('tailwind', 'none', 'next'), aspnetApp()],
+	}),
 	'no extras': answers({
 		extras: { tests: false, hooks: false, ci: false, vscode: false, ai: false },
 	}),
@@ -370,6 +380,54 @@ describe('auth', () => {
 		const files = render('sign-in without an API');
 		expect(files.get('web/package.json')).not.toContain('oidc-client-ts');
 		expect(files.has('docs/auth.md')).toBe(false);
+	});
+});
+
+describe('package managers', () => {
+	const render = (name: string) => generate(variants[name]!).render();
+	const pnpm = render('full example');
+	const npm = render('npm, with react and the contract');
+	const yarn = render('yarn, angular');
+	const bun = render('bun, next.js with keycloak');
+	const pkg = (files: Map<string, string>) => JSON.parse(files.get('package.json')!);
+
+	it('declares workspaces the way each one reads them', () => {
+		expect(pnpm.get('pnpm-workspace.yaml')).toContain('- web');
+		expect(pkg(npm).workspaces).toEqual(['web', 'libs/*']);
+		expect(npm.has('pnpm-workspace.yaml')).toBe(false);
+		expect(yarn.get('.yarnrc.yml')).toContain('nodeLinker: node-modules');
+	});
+
+	it('links the API client with a version npm understands', () => {
+		expect(npm.get('web/package.json')).toContain('"@demo-shop/api-client": "*"');
+		expect(yarn.get('web/package.json')).toContain('"@demo-shop/api-client": "workspace:*"');
+	});
+
+	it('switches the hooks on after install, which Yarn only runs as postinstall', () => {
+		expect(pkg(pnpm).scripts.prepare).toContain('core.hooksPath');
+		expect(pkg(yarn).scripts.postinstall).toContain('core.hooksPath');
+		expect(pkg(yarn).scripts.prepare).toBeUndefined();
+	});
+
+	it('pins the package manager where corepack can', () => {
+		expect(pkg(yarn).packageManager).toMatch(/^yarn@4\./);
+		expect(pkg(npm).packageManager).toBeUndefined();
+	});
+
+	it('runs every recipe and CI step with the chosen one', () => {
+		for (const [files, name] of [
+			[npm, 'npm'],
+			[yarn, 'yarn'],
+			[bun, 'bun'],
+		] as const) {
+			expect(files.get('justfile'), name).not.toContain('pnpm');
+			expect(files.get('.github/workflows/ci.yml'), name).not.toContain('pnpm');
+			expect(files.get('.githooks/pre-commit.d/30-prettier'), name).not.toContain('pnpm');
+			expect(JSON.parse(files.get('geek.json')!).packageManager).toBe(name);
+		}
+		expect(npm.get('justfile')).toContain('npm run build -w web');
+		expect(bun.get('.github/workflows/ci.yml')).toContain('oven-sh/setup-bun');
+		expect(yarn.get('web/angular.json')).toContain('"packageManager": "yarn"');
 	});
 });
 

@@ -16,6 +16,7 @@ import { just } from './features/just.ts';
 import { root } from './features/root.ts';
 import type { Answers } from './model.ts';
 import type { Project } from './project.ts';
+import { argv } from './package-manager.ts';
 
 // Order matters only for what later features read: just and docs list the recipes and checks
 // the others registered, so they run last.
@@ -51,8 +52,7 @@ export function generate(answers: Answers): Project {
 		// Last, so generated JSON and code come out exactly as the project's own Prettier settings want them.
 		ctx.project.addCommand({
 			label: 'Formatting',
-			command: 'pnpm',
-			args: ['exec', 'prettier', '--write', '.', '--log-level', 'warn'],
+			...argv(ctx.pm.exec('prettier --write . --log-level warn')),
 		});
 	}
 	return ctx.project;

@@ -156,7 +156,8 @@ func AfterEdit(p *project.Project, r io.Reader, w io.Writer) error {
 			_ = exec.Command("dotnet", "format", "whitespace", filepath.Dir(path), "--folder", "--include", path).Run()
 		}
 	case strings.Contains(".ts .mjs .js .json .html .css .scss .md .yaml .yml", ext) && p.Exists("node_modules"):
-		cmd := exec.Command("pnpm", "exec", "prettier", "--write", "--ignore-unknown", "--log-level", "silent", path)
+		command := p.Exec("prettier", "--write", "--ignore-unknown", "--log-level", "silent", path)
+		cmd := exec.Command(command[0], command[1:]...)
 		cmd.Dir = p.Root
 		_ = cmd.Run()
 	}

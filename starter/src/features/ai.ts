@@ -1,4 +1,5 @@
 import type { Context } from '../context.ts';
+import { argv } from '../package-manager.ts';
 
 export function ai(ctx: Context): void {
 	if (!ctx.answers.extras.ai) {
@@ -14,6 +15,12 @@ export function ai(ctx: Context): void {
 		apiTestsDir: backend ? ctx.csharp.testsDir(backend) : '',
 		webDir: web?.name ?? '',
 		contractPackage: `@${ctx.answers.name}/api-client`,
+		// Commands in the skills, spelled for the chosen package manager.
+		webTest: web ? ctx.pm.run(web, 'test') : '',
+		webLint: web ? ctx.pm.run(web, 'lint') : '',
+		webBuild: web ? ctx.pm.run(web, 'build') : '',
+		exec: ctx.pm.exec(''),
+		update: ctx.pm.update,
 		authRule:
 			ctx.auth === 'none'
 				? ''
@@ -61,10 +68,8 @@ export function ai(ctx: Context): void {
 
 	const mcpServers: Record<string, unknown> = {};
 	if (web?.framework === 'angular') {
-		mcpServers['angular-cli'] = {
-			command: 'pnpm',
-			args: ['--dir', web.name, 'exec', 'ng', 'mcp'],
-		};
+		// In its own folder: the Angular CLI only finds the workspace from there.
+		mcpServers['angular-cli'] = argv(ctx.pm.execIn(web, 'ng mcp'));
 	}
 	if (backend) {
 		mcpServers['microsoft-learn'] = {
@@ -193,17 +198,17 @@ function verifySkill(ctx: Context): string {
 	for (const app of ctx.frontends) {
 		if (app.framework === 'angular') {
 			rows.push(
-				`| \`${app.name}/**/*.ts,html\` | \`cd ${app.name} && pnpm exec ng lint\`, then \`pnpm exec ng test --watch=false\` | Lint allows zero warnings |`,
+				`| \`${app.name}/**/*.ts,html\` | \`cd ${app.name} && ${ctx.pm.exec('ng lint')}\`, then \`${ctx.pm.exec('ng test --watch=false')}\` | Lint allows zero warnings |`,
 			);
 			rows.push(
-				`| ${app.name} routes, config or types | \`pnpm --filter ${app.name} build\` | Catches strict template errors |`,
+				`| ${app.name} routes, config or types | \`${ctx.pm.run(app, 'build')}\` | Catches strict template errors |`,
 			);
 		} else {
 			rows.push(
-				`| \`${app.name}/**/*.ts,tsx\` | \`pnpm --filter ${app.name} lint\`, then \`pnpm --filter ${app.name} test\` | Lint allows zero warnings |`,
+				`| \`${app.name}/**/*.ts,tsx\` | \`${ctx.pm.run(app, 'lint')}\`, then \`${ctx.pm.run(app, 'test')}\` | Lint allows zero warnings |`,
 			);
 			rows.push(
-				`| ${app.name} routes, config or types | \`pnpm --filter ${app.name} build\` | Runs the type checker, which tests don't |`,
+				`| ${app.name} routes, config or types | \`${ctx.pm.run(app, 'build')}\` | Runs the type checker, which tests don't |`,
 			);
 		}
 	}

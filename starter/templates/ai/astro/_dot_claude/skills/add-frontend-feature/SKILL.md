@@ -29,6 +29,6 @@ names reach the browser.
 
 ## Verify (cheapest first)
 
-1. `pnpm --filter <%= webDir %> test`
-2. `pnpm --filter <%= webDir %> lint`
-3. `pnpm --filter <%= webDir %> build` (type checks with `astro check`, then builds every page)
+1. `<%= webTest %>`
+2. `<%= webLint %>`
+3. `<%= webBuild %>` (type checks with `astro check`, then builds every page)

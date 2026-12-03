@@ -20,6 +20,8 @@ export const dotnet = {
 
 export const node = {
 	pnpm: '10.33.0',
+	yarn: '4.19.0',
+	bun: '1.4.5',
 	angular: '^22.3.0',
 	angularCli: '^22.3.0',
 	angularEslint: '22.8.0',

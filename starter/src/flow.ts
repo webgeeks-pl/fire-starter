@@ -19,6 +19,8 @@ import {
 	type SqlDatabase,
 	databaseLabels,
 	sqlDatabaseOf,
+	packageManagerLabels,
+	type PackageManager,
 } from './model.ts';
 import { validateAppName, validateProjectName } from './naming.ts';
 
@@ -417,6 +419,28 @@ async function askAuth(apps: App[], initial: Auth): Promise<Auth> {
 	);
 }
 
+async function askPackageManager(apps: App[], initial: PackageManager): Promise<PackageManager> {
+	if (!apps.some((app) => app.kind === 'frontend')) {
+		return initial;
+	}
+	return ask(
+		p.select<PackageManager>({
+			message: 'JavaScript package manager',
+			initialValue: initial,
+			options: [
+				{
+					value: 'pnpm',
+					label: 'pnpm',
+					hint: 'fast, strict about undeclared dependencies',
+				},
+				{ value: 'npm', label: 'npm', hint: 'comes with Node: nothing else to install' },
+				{ value: 'yarn', label: 'Yarn', hint: 'Yarn 4, with a plain node_modules' },
+				{ value: 'bun', label: 'Bun', hint: 'fastest installs; Node still runs the apps' },
+			],
+		}),
+	);
+}
+
 const extraLabels: Record<keyof Extras, { label: string; hint: string }> = {
 	tests: { label: 'Tests', hint: 'API tests with a real database, unit tests, Playwright' },
 	hooks: {
@@ -519,6 +543,9 @@ export function summary(answers: Answers): string {
 				: 'None',
 		],
 		['Sign-in', authLabels[answers.auth]],
+		...(answers.apps.some((app) => app.kind === 'frontend')
+			? [['Packages', packageManagerLabels[answers.packageManager]]]
+			: []),
 		['Extras', extras.length > 0 ? extras.join(', ') : 'None'],
 		['Branches', answers.branches.join(' → ')],
 		[
@@ -547,6 +574,7 @@ export async function runFlow(env: FlowEnvironment): Promise<Answers> {
 	answers.apps = await askApps();
 	answers.databases = await askDatabases(answers.apps, answers.databases);
 	answers.auth = await askAuth(answers.apps, answers.auth);
+	answers.packageManager = await askPackageManager(answers.apps, answers.packageManager);
 	answers.extras = await askExtras(answers.extras);
 	answers.github = await askGitHub(env, answers.github);
 
@@ -587,6 +615,9 @@ async function edit(env: FlowEnvironment, answers: Answers): Promise<void> {
 				...(answers.apps.length > 1 ? [{ value: 'remove', label: 'Remove an app' }] : []),
 				{ value: 'databases', label: 'Databases' },
 				{ value: 'auth', label: 'Sign-in' },
+				...(answers.apps.some((app) => app.kind === 'frontend')
+					? [{ value: 'packageManager', label: 'Package manager' }]
+					: []),
 				{ value: 'extras', label: 'Extras' },
 				{ value: 'github', label: 'GitHub' },
 			],
@@ -613,6 +644,8 @@ async function edit(env: FlowEnvironment, answers: Answers): Promise<void> {
 		answers.databases = await askDatabases(answers.apps, answers.databases);
 	} else if (section === 'auth') {
 		answers.auth = await askAuth(answers.apps, answers.auth);
+	} else if (section === 'packageManager') {
+		answers.packageManager = await askPackageManager(answers.apps, answers.packageManager);
 	} else if (section === 'extras') {
 		answers.extras = await askExtras(answers.extras);
 	} else if (section === 'github') {

@@ -35,7 +35,7 @@ The hooks in `.githooks/` reject commits that break these rules. Their settings 
 | Possible secret | Move it to team secrets (`just secrets-edit <app>`). A real false alarm: tell the user and suggest `hook:allow` on the line; don't add it yourself |
 | Leftovers | Remove `debugger`, `Debugger.Break()`, `.only`/`fit`/`fdescribe`, conflict markers |
 | Not formatted | `just fmt`, then stage again |
-| ESLint | Fix, or `pnpm exec eslint --fix <file>` inside the app folder |
+| ESLint | Fix, or `<%= exec %>eslint --fix <file>` inside the app folder |
 | Contract changed | Review `git diff libs/api-client`, then `git add libs/api-client` |
 
 ## Steps

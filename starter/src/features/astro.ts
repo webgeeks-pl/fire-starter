@@ -58,12 +58,12 @@ function addApp(ctx: Context, app: AstroApp): void {
 		name: app.name,
 		params: '*args',
 		doc: `Run only ${app.name}; pass --open to open a browser`,
-		lines: [`pnpm --filter ${app.name} dev {{ args }}`],
+		lines: [ctx.pm.run(app, 'dev', '{{ args }}')],
 	});
-	project.addCheck('build', `pnpm --filter ${app.name} build`);
-	project.addCheck('lint', `pnpm --filter ${app.name} lint`);
+	project.addCheck('build', ctx.pm.run(app, 'build'));
+	project.addCheck('lint', ctx.pm.run(app, 'lint'));
 	if (ctx.answers.extras.tests) {
-		project.addCheck('test', `pnpm --filter ${app.name} test`);
+		project.addCheck('test', ctx.pm.run(app, 'test'));
 	}
 }
 

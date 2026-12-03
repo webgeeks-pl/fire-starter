@@ -1,4 +1,5 @@
 import type { Context } from '../context.ts';
+import { argv } from '../package-manager.ts';
 import type { FrontendApp } from '../model.ts';
 import { node } from '../versions.ts';
 
@@ -37,7 +38,7 @@ export function usesConfigJson(app: FrontendApp): boolean {
 	return app.framework === 'angular' || app.framework === 'react';
 }
 
-/** Lets `pnpm dlx shadcn add` drop new components where the existing ones are. */
+/** Lets `shadcn add` drop new components where the existing ones are. */
 export function shadcnComponentsJson(rsc: boolean, css: string): Record<string, unknown> {
 	return {
 		$schema: 'https://ui.shadcn.com/schema.json',
@@ -134,7 +135,7 @@ export function addE2e(
 			timeout: 120_000,
 		},`,
 		`		{
-			command: 'pnpm ${devScript(app)}',
+			command: '${ctx.pm.runHere(devScript(app))}',
 			url: 'http://localhost:${port}',
 			reuseExistingServer: !process.env['CI'],
 			timeout: 120_000,
@@ -168,12 +169,12 @@ ${servers.join('\n')}
 		group: 'check',
 		name: 'test-e2e',
 		doc: 'Run the Playwright end-to-end tests (starts what it needs)',
-		lines: [`pnpm --filter ${app.name} e2e`],
+		lines: [ctx.pm.run(app, 'e2e')],
 	});
 	project.addCommand({
 		label: 'Installing the Playwright browser',
-		command: 'pnpm',
-		args: ['--filter', app.name, 'exec', 'playwright', 'install', 'chromium'],
+		...argv(ctx.pm.exec('playwright install chromium')),
+		cwd: app.name,
 		optional: true,
 	});
 }
