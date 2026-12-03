@@ -7,6 +7,7 @@ export const dotnet = {
 	aspnet: '10.0.15',
 	efCore: '10.0.15',
 	npgsqlEf: '10.0.4',
+	// SQL Server and SQLite providers ship with EF Core itself, so they share its version.
 	fluentValidation: '12.2.0',
 	mapperly: '4.3.1',
 	scalar: '3.4.1',
@@ -80,6 +81,8 @@ export const node = {
 
 export const images = {
 	postgres: 'postgres:18',
+	sqlserver: 'mcr.microsoft.com/mssql/server:2025-latest',
+	redis: 'redis:8',
 } as const;
 
 // Where ./geek downloads its binary from. Public on purpose: every generated repository fetches it.

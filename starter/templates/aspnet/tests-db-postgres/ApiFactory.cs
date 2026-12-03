@@ -10,7 +10,7 @@ namespace <%= testsNamespace %>;
 /// behaviour as local development. One container is shared by the whole run because starting it is the slow part.
 /// </summary>
 public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime {
-	private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("<%= postgresImage %>").Build();
+	private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("<%= dbImage %>").Build();
 
 	public async ValueTask InitializeAsync() {
 		try {

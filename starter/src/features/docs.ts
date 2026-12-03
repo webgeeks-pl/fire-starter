@@ -1,5 +1,5 @@
 import type { Context } from '../context.ts';
-import type { AstroApp, NextApp, ReactApp } from '../model.ts';
+import { type AstroApp, databaseLabels, type NextApp, type ReactApp } from '../model.ts';
 
 type Doc = { file: string; title: string; summary: string; body: string };
 
@@ -11,7 +11,7 @@ export function docs(ctx: Context): void {
 		ctx.hasCsharp && api(ctx),
 		ctx.frontends.length > 0 && web(ctx),
 		ctx.contract && contract(ctx),
-		ctx.hasDatabase && database(ctx),
+		(ctx.hasDatabase || ctx.hasRedis) && database(ctx),
 		ctx.answers.extras.tests && testing(ctx),
 		gitWorkflow(ctx),
 		ctx.answers.extras.ci && ci(ctx),
@@ -55,7 +55,8 @@ function gettingStarted(ctx: Context): Doc {
 			'- [Node 24.15 or newer](https://nodejs.org), then `corepack enable` once, which provides the right pnpm',
 		);
 	}
-	if (ctx.hasDatabase || (ctx.hasCsharp && ctx.answers.extras.tests)) {
+	// SQLite is a file and the API tests without a database start nothing, so only these need Docker.
+	if (ctx.hasCompose) {
 		tools.push(
 			'- [Docker](https://docs.docker.com/get-docker/) (or Podman with the Docker CLI)',
 		);
@@ -108,14 +109,16 @@ It checks every prerequisite and tells you how to fix what's missing.
 function dailyWork(ctx: Context): Doc {
 	const rows = [
 		'| `just dev` | Start everything. Ctrl+C stops it all' +
-			(ctx.hasDatabase ? ', except the database, which keeps running' : '') +
+			(ctx.hasCompose
+				? ', except Docker services such as the database, which keep running'
+				: '') +
 			' |',
 		...ctx.answers.apps.map((app) => `| \`just ${app.name}\` | Start only ${app.name} |`),
 		'| `just check` | Everything CI checks, before you open a pull request |',
 		'| `just fmt` | Format all code |',
 		'| `just secrets-sync` | Pull secrets after a teammate changed them |',
 	];
-	if (ctx.hasDatabase) {
+	if (ctx.sql === 'postgres' || ctx.sql === 'sqlserver') {
 		rows.push('| `just db-shell` | Open a SQL prompt in the local database |');
 	}
 	if (ctx.hasDatabase && ctx.hasCsharp) {
@@ -192,7 +195,7 @@ Removing their key stops future access, not what they already saw.
 
 ## Adding a new setting
 
-Add the value with \`just secrets-edit\`, list the key in ${ctx.hasDatabase ? '`.env.example` or ' : ''}the app's example config, and use it in code.
+Add the value with \`just secrets-edit\`, list the key in ${ctx.hasCompose ? '`.env.example` or ' : ''}the app's example config, and use it in code.
 \`secrets-sync\` warns everyone whose secrets miss a listed key.
 `,
 	};
@@ -394,12 +397,12 @@ function secretDestinations(ctx: Context): string[] {
 	}
 	for (const app of ctx.frontends) {
 		lines.push(
-			app.framework === 'next'
+			app.framework === 'next' || app.framework === 'astro'
 				? `- ${app.name}: \`${app.name}/.env.local\`, ignored by git.`
 				: `- ${app.name}: \`${app.name}/public/config.json\`, ignored by git.`,
 		);
 	}
-	if (ctx.hasDatabase) {
+	if (ctx.hasCompose) {
 		lines.push('- Docker: `.env`, ignored by git.');
 	}
 	return lines;
@@ -536,21 +539,64 @@ EF sometimes reads a rename as drop-and-add, which loses data. The API applies n
 Development. Once a migration is pushed, never edit it; add another.
 `
 		: '';
+	const engine = ctx.sql ? databaseLabels[ctx.sql] : undefined;
+	const sections: string[] = [];
+	if (ctx.sql === 'sqlite') {
+		sections.push(`SQLite keeps the whole database in one file, \`${ctx.vars['projectSnake']}.db\` next to the API project, ignored by
+git. Nothing to start or install. To start fresh, stop the API and delete the file; the next start recreates it.
+
+SQLite suits small sites and prototypes. If you outgrow it, moving to PostgreSQL or SQL Server means changing the EF
+provider and creating the migrations again.`);
+	}
+	if (ctx.sql === 'postgres' || ctx.sql === 'sqlserver') {
+		sections.push(`Locally, ${engine} runs in Docker (\`compose.yaml\`), reachable only from your own machine. Its password is a
+[secret](secrets.md) like any other.${ctx.sql === 'sqlserver' ? '\n\nSQL Server only ships for x86-64. On Apple silicon Docker emulates it, so it starts slowly and runs slower.' : ''}`);
+	}
+	const rows: string[] = [];
+	if (ctx.hasCompose) {
+		rows.push(
+			'| `just db-up` / `just db-down` | Start / stop the Docker services. `just dev` starts them for you |',
+		);
+	}
+	if (ctx.sql === 'postgres') {
+		rows.push('| `just db-shell` | A `psql` prompt |');
+	}
+	if (ctx.sql === 'sqlserver') {
+		rows.push('| `just db-shell` | A `sqlcmd` prompt |');
+	}
+	if (ctx.hasRedis) {
+		rows.push('| `just redis-shell` | A `redis-cli` prompt |');
+	}
+	if (ctx.hasCompose) {
+		rows.push('| `just db-reset` | Delete all local data and start empty. It asks first |');
+	}
+	if (rows.length > 0) {
+		sections.push(`| Command | |\n|---|---|\n${rows.join('\n')}`);
+	}
+	if (ctx.hasRedis) {
+		sections.push(`${ctx.hasDatabase ? '## Redis\n\n' : ''}Redis runs in Docker next to the API as a cache, without a volume: restarting it starts empty. The API reaches it
+through \`IDistributedCache\`. Without a \`Redis\` connection string (in tests, or builds) it caches in memory
+instead, so nothing needs Redis to run.`);
+	}
+	const parts = [engine, ctx.hasRedis ? 'Redis' : undefined].filter(Boolean).join(' and ');
 	return {
 		file: 'database.md',
-		title: 'The database',
-		summary: 'PostgreSQL in Docker for local development',
+		title: ctx.hasDatabase ? 'The database' : 'Redis',
+		summary: `${parts} for local development`,
 		body: `
-Locally, PostgreSQL runs in Docker (\`compose.yaml\`), reachable only from your own machine. Its password is a
-[secret](secrets.md) like any other.
-
-| Command | |
-|---|---|
-| \`just db-up\` / \`just db-down\` | Start / stop it. \`just dev\` starts it for you |
-| \`just db-shell\` | A \`psql\` prompt |
-| \`just db-reset\` | Delete all local data and start empty. It asks first |
-${migrations}`,
+${sections.join('\n\n')}
+${ctx.hasDatabase ? migrations : ''}`,
 	};
+}
+
+function testDatabase(ctx: Context): string {
+	if (ctx.sql === 'sqlite') {
+		return ', against a throwaway SQLite file';
+	}
+	if (ctx.sql) {
+		return `, against a real ${databaseLabels[ctx.sql]} that Testcontainers starts in Docker`;
+	}
+	return '';
 }
 
 function testing(ctx: Context): Doc {
@@ -558,9 +604,9 @@ function testing(ctx: Context): Doc {
 	if (ctx.hasCsharp) {
 		parts.push(`## API tests
 
-xUnit tests that call the real API over HTTP${ctx.hasDatabase ? ', against a real PostgreSQL that Testcontainers starts in Docker' : ''}.
+xUnit tests that call the real API over HTTP${testDatabase(ctx)}.
 They test what clients see (status codes, bodies, validation), so refactoring inside the API doesn't break them.
-${ctx.hasDatabase ? "\nDocker must be running. If it isn't, the tests say so instead of failing with a stack trace.\n" : ''}`);
+${ctx.sql === 'postgres' || ctx.sql === 'sqlserver' ? "\nDocker must be running. If it isn't, the tests say so instead of failing with a stack trace.\n" : ''}`);
 	}
 	if (ctx.frontends.length > 0) {
 		parts.push(`## Frontend tests

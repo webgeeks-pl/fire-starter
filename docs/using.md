@@ -17,7 +17,7 @@ answer before anything is created.
 | Frontend | Angular (Tailwind, CSS or SCSS) · React with Vite or Next.js (Tailwind with or without shadcn/ui, or CSS)            |
 | Website  | Astro, with content from Sveltia CMS, Pages CMS, Sanity or plain Markdown (Tailwind with or without daisyUI, or CSS) |
 | Backend  | ASP.NET (controllers or minimal APIs; Scalar or Swagger UI)                                                          |
-| Database | PostgreSQL                                                                                                           |
+| Database | PostgreSQL, SQL Server or SQLite, plus Redis as a cache                                                              |
 
 A frontend and a backend together get a typed API contract between them. The example is a small
 Products feature on both sides; it needs a backend with a database, so without one the apps start clean.

@@ -1,6 +1,12 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Answers, AspnetApp, FrontendApp } from './model.ts';
+import {
+	type Answers,
+	type AspnetApp,
+	type FrontendApp,
+	type SqlDatabase,
+	sqlDatabaseOf,
+} from './model.ts';
 import { toPascalCase, toSnakeCase } from './naming.ts';
 import { Project, type Vars } from './project.ts';
 
@@ -15,7 +21,12 @@ export type Context = {
 	backends: AspnetApp[];
 	hasJs: boolean;
 	hasCsharp: boolean;
+	/** Whether there's a SQL database, reached through Entity Framework. */
 	hasDatabase: boolean;
+	sql: SqlDatabase | undefined;
+	hasRedis: boolean;
+	/** Whether anything runs in Docker for local development (SQLite is a file, so it doesn't). */
+	hasCompose: boolean;
 	contract: boolean;
 	ports: Map<string, number>;
 	csharp: {
@@ -39,6 +50,8 @@ export function createContext(answers: Answers): Context {
 
 	const projectName = (app: AspnetApp) => `${pascal}.${toPascalCase(app.name)}`;
 	const hasCsharp = backends.length > 0;
+	const sql = sqlDatabaseOf(answers.databases);
+	const hasRedis = answers.databases.includes('redis');
 
 	return {
 		answers,
@@ -52,7 +65,10 @@ export function createContext(answers: Answers): Context {
 		backends,
 		hasJs: frontends.length > 0,
 		hasCsharp,
-		hasDatabase: answers.databases.length > 0,
+		hasDatabase: sql !== undefined,
+		sql,
+		hasRedis,
+		hasCompose: hasRedis || sql === 'postgres' || sql === 'sqlserver',
 		// Astro sites get content from a CMS, not the API, so they alone don't need the contract.
 		contract: hasCsharp && frontends.some((app) => app.framework !== 'astro'),
 		ports,

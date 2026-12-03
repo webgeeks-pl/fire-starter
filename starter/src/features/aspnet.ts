@@ -76,6 +76,9 @@ function addSolutionFiles(ctx: Context): void {
 		'*.user',
 		'.vs/',
 		'TestResults/',
+		...(ctx.sql === 'sqlite'
+			? ['', '# Local SQLite databases', '*.db', '*.db-shm', '*.db-wal']
+			: []),
 	]);
 	project.addCheck('build', `dotnet build ${csharp.solution}`);
 	project.addCheck('fmt', `dotnet format ${csharp.solution}${migrationExcludes(ctx)}`);
@@ -100,6 +103,12 @@ function addSolutionFiles(ctx: Context): void {
 	}
 }
 
+const providerPackage = {
+	postgres: packageRef('Npgsql.EntityFrameworkCore.PostgreSQL', dotnet.npgsqlEf),
+	sqlserver: packageRef('Microsoft.EntityFrameworkCore.SqlServer', dotnet.efCore),
+	sqlite: packageRef('Microsoft.EntityFrameworkCore.Sqlite', dotnet.efCore),
+};
+
 function migrationExcludes(ctx: Context): string {
 	if (!ctx.hasDatabase) {
 		return '';
@@ -116,7 +125,7 @@ function appVars(ctx: Context, app: AspnetApp): Record<string, string> {
 		apiNamespace: namespace,
 		testsNamespace: `${namespace}.Tests`,
 		apiPort: String(ctx.ports.get(app.name)),
-		postgresImage: images.postgres,
+		dbImage: ctx.sql === 'sqlserver' ? images.sqlserver : images.postgres,
 	};
 }
 
@@ -249,8 +258,11 @@ function csproj(ctx: Context, app: AspnetApp): string {
 				'Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore',
 				dotnet.aspnet,
 			),
-			packageRef('Npgsql.EntityFrameworkCore.PostgreSQL', dotnet.npgsqlEf),
+			providerPackage[ctx.sql!],
 		);
+	}
+	if (ctx.hasRedis) {
+		packages.push(packageRef('Microsoft.Extensions.Caching.StackExchangeRedis', dotnet.aspnet));
 	}
 	if (ctx.contract) {
 		packages.push(
@@ -291,6 +303,9 @@ ${packages.join('\n')}
 function program(ctx: Context, app: AspnetApp, example: boolean): string {
 	const ns = ctx.csharp.projectName(app);
 	const db = ctx.hasDatabase;
+	const useProvider = { postgres: 'UseNpgsql', sqlserver: 'UseSqlServer', sqlite: 'UseSqlite' }[
+		ctx.sql ?? 'postgres'
+	];
 	const controllers = app.options.apiStyle === 'controllers';
 	const scalar = app.options.apiUi === 'scalar';
 
@@ -316,15 +331,27 @@ function program(ctx: Context, app: AspnetApp, example: boolean): string {
 			'var connectionString = builder.Configuration.GetConnectionString("Default");',
 			'builder.Services.AddDbContext<AppDbContext>(options => {',
 			'	if (connectionString is null) {',
-			'		options.UseNpgsql();',
+			`		options.${useProvider}();`,
 			'	} else {',
-			'		options.UseNpgsql(connectionString);',
+			`		options.${useProvider}(connectionString);`,
 			'	}',
 			'});',
 			'builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>();',
 		);
 	} else {
 		lines.push('builder.Services.AddHealthChecks();');
+	}
+	if (ctx.hasRedis) {
+		lines.push(
+			'',
+			'// Without Redis (builds that generate the OpenAPI file, tests) the cache lives in memory, so nothing fails.',
+			'var redis = builder.Configuration.GetConnectionString("Redis");',
+			'if (string.IsNullOrEmpty(redis)) {',
+			'	builder.Services.AddDistributedMemoryCache();',
+			'} else {',
+			'	builder.Services.AddStackExchangeRedisCache(options => options.Configuration = redis);',
+			'}',
+		);
 	}
 
 	lines.push(
@@ -406,7 +433,7 @@ function addTests(ctx: Context, app: AspnetApp): void {
 
 	project.copyTemplate(ctx.template('aspnet/tests'), dir, vars);
 	project.copyTemplate(
-		ctx.template(ctx.hasDatabase ? 'aspnet/tests-db' : 'aspnet/tests-nodb'),
+		ctx.template(ctx.sql ? `aspnet/tests-db-${ctx.sql}` : 'aspnet/tests-nodb'),
 		dir,
 		vars,
 	);
@@ -421,7 +448,14 @@ function addTests(ctx: Context, app: AspnetApp): void {
 		packageRef('xunit.v3', dotnet.xunit),
 	];
 	if (ctx.hasDatabase) {
-		packages.push(packageRef('Testcontainers.PostgreSql', dotnet.testcontainers));
+		const container = {
+			postgres: 'Testcontainers.PostgreSql',
+			sqlserver: 'Testcontainers.MsSql',
+			sqlite: undefined,
+		}[ctx.sql!];
+		if (container) {
+			packages.push(packageRef(container, dotnet.testcontainers));
+		}
 	}
 	packages.sort();
 

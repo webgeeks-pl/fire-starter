@@ -66,7 +66,22 @@ export type App = FrontendApp | AspnetApp;
 export type FrameworkId = App['framework'];
 export type AppKind = App['kind'];
 
-export type Database = 'postgres';
+// One SQL database at most, which Entity Framework talks to; Redis can sit next to any of them.
+export type SqlDatabase = 'postgres' | 'sqlserver' | 'sqlite';
+export type Database = SqlDatabase | 'redis';
+
+export const sqlDatabases: readonly SqlDatabase[] = ['postgres', 'sqlserver', 'sqlite'];
+
+export const databaseLabels: Record<Database, string> = {
+	postgres: 'PostgreSQL',
+	sqlserver: 'SQL Server',
+	sqlite: 'SQLite',
+	redis: 'Redis',
+};
+
+export function sqlDatabaseOf(databases: readonly Database[]): SqlDatabase | undefined {
+	return sqlDatabases.find((db) => databases.includes(db));
+}
 
 export type Extras = {
 	tests: boolean;

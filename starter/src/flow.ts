@@ -14,6 +14,9 @@ import {
 	type Extras,
 	type FrontendApp,
 	type ReactApp,
+	type SqlDatabase,
+	databaseLabels,
+	sqlDatabaseOf,
 } from './model.ts';
 import { validateAppName, validateProjectName } from './naming.ts';
 
@@ -366,14 +369,29 @@ async function askDatabases(apps: App[], initial: Database[]): Promise<Database[
 	if (!apps.some((app) => app.kind === 'backend')) {
 		return [];
 	}
-	return ask(
-		p.multiselect<Database>({
-			message: 'Databases (space to toggle; none is fine)',
-			initialValues: initial,
-			required: false,
-			options: [{ value: 'postgres', label: 'PostgreSQL' }],
+	const sql = await ask(
+		p.select<SqlDatabase | 'none'>({
+			message: 'Database',
+			initialValue: sqlDatabaseOf(initial) ?? 'none',
+			options: [
+				{ value: 'postgres', label: 'PostgreSQL' },
+				{
+					value: 'sqlserver',
+					label: 'SQL Server',
+					hint: 'runs in Docker; slow under emulation on Apple silicon',
+				},
+				{ value: 'sqlite', label: 'SQLite', hint: 'a single file, nothing to run' },
+				{ value: 'none', label: 'None' },
+			],
 		}),
 	);
+	const redis = await ask(
+		p.confirm({
+			message: 'Redis, for caching?',
+			initialValue: initial.includes('redis'),
+		}),
+	);
+	return [...(sql === 'none' ? [] : [sql]), ...(redis ? (['redis'] as const) : [])];
 }
 
 const extraLabels: Record<keyof Extras, { label: string; hint: string }> = {
@@ -471,7 +489,12 @@ export function summary(answers: Answers): string {
 		['Project', answers.name],
 		['Start with', answers.content === 'example' ? 'An example' : 'Clean'],
 		...answers.apps.map((app) => [`${app.name}/`, describeApp(app)]),
-		['Database', answers.databases.length > 0 ? 'PostgreSQL' : 'None'],
+		[
+			'Database',
+			answers.databases.length > 0
+				? answers.databases.map((db) => databaseLabels[db]).join(' + ')
+				: 'None',
+		],
 		['Extras', extras.length > 0 ? extras.join(', ') : 'None'],
 		['Branches', answers.branches.join(' → ')],
 		[
@@ -480,7 +503,14 @@ export function summary(answers: Answers): string {
 				? `${answers.github.owner}/${answers.name} (private)${invitees(answers).length > 0 ? `, inviting ${invitees(answers).join(', ')}` : ''}`
 				: 'Not now',
 		],
-		['Secrets', 'Dev secrets (a random database password) go to team-secrets'],
+		[
+			'Secrets',
+			sqlDatabaseOf(answers.databases) === 'postgres' ||
+			sqlDatabaseOf(answers.databases) === 'sqlserver' ||
+			answers.databases.includes('redis')
+				? 'Dev secrets (random passwords) go to team-secrets'
+				: 'Each app gets an entry in team-secrets',
+		],
 	];
 	const width = Math.max(...lines.map(([label]) => label!.length));
 	return lines.map(([label, value]) => `${pc.dim(label!.padEnd(width))}  ${value}`).join('\n');

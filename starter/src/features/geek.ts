@@ -28,13 +28,13 @@ export function geek(ctx: Context): void {
 					example: `${app.name}/.env.example`,
 				};
 	}
-	if (ctx.hasDatabase) {
+	if (ctx.hasCompose) {
 		targets['compose'] = { type: 'dotenv', path: '.env', example: '.env.example' };
 	}
 
 	// What `geek dev` starts, in order; each waits for the ones before it to be ready.
 	const dev: Record<string, unknown>[] = [];
-	if (ctx.hasDatabase) {
+	if (ctx.hasCompose) {
 		dev.push({ name: 'db', run: 'docker compose up -d --wait', keepRunning: true });
 	}
 	for (const app of ctx.backends) {

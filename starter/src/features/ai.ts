@@ -160,7 +160,7 @@ function verifySkill(ctx: Context): string {
 		);
 		if (ctx.answers.extras.tests) {
 			rows.push(
-				`| API behaviour | \`dotnet test --solution ${ctx.csharp.solution} --filter-class '*<Name>*'\` | Needs Docker. Filter to the affected class first |`,
+				`| API behaviour | \`dotnet test --solution ${ctx.csharp.solution} --filter-class '*<Name>*'\` | ${ctx.hasCompose ? 'Needs Docker. ' : ''}Filter to the affected class first |`,
 			);
 		}
 		if (ctx.hasDatabase) {

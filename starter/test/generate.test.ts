@@ -73,6 +73,9 @@ const variants: Record<string, Answers> = {
 	'next.js with shadcn/ui': answers({
 		apps: [reactApp('tailwind', 'shadcn', 'next'), aspnetApp()],
 	}),
+	'sql server and redis': answers({ databases: ['sqlserver', 'redis'] }),
+	'sqlite, no docker': answers({ databases: ['sqlite'] }),
+	'redis without sql': answers({ databases: ['redis'] }),
 	'astro with sveltia and daisyUI': answers({
 		databases: [],
 		apps: [astroApp('sveltia', 'tailwind', 'daisyui')],
@@ -225,6 +228,41 @@ describe('next.js', () => {
 
 	it('marks shadcn/ui for server components', () => {
 		expect(JSON.parse(full.get('web/components.json')!)).toMatchObject({ rsc: true });
+	});
+});
+
+describe('databases', () => {
+	const sqlserver = generate(variants['sql server and redis']!).render();
+	const sqlite = generate(variants['sqlite, no docker']!).render();
+	const redis = generate(variants['redis without sql']!).render();
+	const api = (files: Map<string, string>, suffix: string) =>
+		[...files.entries()].find(([path]) => path.endsWith(suffix))?.[1] ?? '';
+
+	it('uses the chosen EF provider', () => {
+		expect(api(sqlserver, 'Program.cs')).toContain('options.UseSqlServer(connectionString)');
+		expect(api(sqlserver, 'Api.csproj')).toContain('Microsoft.EntityFrameworkCore.SqlServer');
+		expect(api(sqlite, 'Program.cs')).toContain('options.UseSqlite(connectionString)');
+	});
+
+	it('runs only Docker-based services in compose', () => {
+		expect(sqlserver.get('compose.yaml')).toContain('mssql/server');
+		expect(sqlserver.get('compose.yaml')).toContain('redis:');
+		expect(sqlite.has('compose.yaml')).toBe(false);
+		expect(redis.get('compose.yaml')).not.toContain('  db:');
+	});
+
+	it('tests SQLite without Testcontainers', () => {
+		expect(api(sqlite, 'Tests.csproj')).not.toContain('Testcontainers');
+		expect(api(sqlserver, 'Tests.csproj')).toContain('Testcontainers.MsSql');
+	});
+
+	it('falls back to an in-memory cache without Redis', () => {
+		expect(api(redis, 'Program.cs')).toContain('AddDistributedMemoryCache');
+		expect(api(redis, 'Program.cs')).not.toContain('AddDbContext');
+	});
+
+	it('gitignores SQLite files', () => {
+		expect(sqlite.get('.gitignore')).toContain('*.db');
 	});
 });
 

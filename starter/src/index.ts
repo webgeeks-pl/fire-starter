@@ -22,7 +22,7 @@ import {
 	summary,
 } from './flow.ts';
 import { generate } from './generate.ts';
-import type { Answers } from './model.ts';
+import { type Answers, databaseLabels } from './model.ts';
 import { validateProjectName } from './naming.ts';
 
 const help = `Usage: pnpm create @webgeeks-pl/starter [name] [options]
@@ -234,6 +234,14 @@ function nonInteractiveAnswers(
 		throw new Error('Give the project a name: pnpm create @webgeeks-pl/starter my-app --yes');
 	}
 	const defaults = defaultAnswers(finalName, env);
+	const databases = fromFile.databases ?? defaults.databases;
+	const unknown = databases.filter((db) => !(db in databaseLabels));
+	if (unknown.length > 0) {
+		throw new Error(`Unknown database in ${file}: ${unknown.join(', ')}`);
+	}
+	if (databases.filter((db) => db !== 'redis').length > 1) {
+		throw new Error(`Choose one SQL database in ${file}; Redis can go with any of them.`);
+	}
 	return {
 		...defaults,
 		...fromFile,

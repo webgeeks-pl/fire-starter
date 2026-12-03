@@ -22,6 +22,50 @@ export function ci(ctx: Context): void {
 	ctx.project.addFile('.github/workflows/vulnerabilities.yml', vulnerabilityWorkflow(ctx));
 }
 
+/** The e2e job's databases. Locally their connection strings come from User Secrets; CI has none, so they're set here. */
+function e2eServices(ctx: Context): string {
+	const snake = ctx.vars['projectSnake'];
+	const services: string[] = [];
+	const env: string[] = [];
+	if (ctx.sql === 'postgres') {
+		services.push(`      db:
+        image: ${images.postgres}
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ${snake}
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10`);
+		env.push(
+			`ConnectionStrings__Default: Host=localhost;Database=${snake};Username=postgres;Password=ci`,
+		);
+	}
+	if (ctx.sql === 'sqlserver') {
+		services.push(`      db:
+        image: ${images.sqlserver}
+        env:
+          ACCEPT_EULA: 'Y'
+          MSSQL_SA_PASSWORD: Ci-password-1
+        ports: ['1433:1433']
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Ci-password-1 -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 5s --health-timeout 5s --health-retries 30 --health-start-period 30s`);
+		env.push(
+			`ConnectionStrings__Default: Server=localhost,1433;Database=${snake};User Id=sa;Password=Ci-password-1;TrustServerCertificate=True`,
+		);
+	}
+	if (ctx.sql === 'sqlite') {
+		env.push(`ConnectionStrings__Default: Data Source=${snake}.db`);
+	}
+	// No Redis in CI: without its connection string the API caches in memory, which is enough for the e2e tests.
+	const servicesYaml = services.length > 0 ? `\n    services:\n${services.join('\n')}` : '';
+	const envYaml =
+		env.length > 0
+			? `\n    env:\n      # Locally these come from User Secrets; CI has no secrets to sync, so they're set here.\n${env.map((line) => `      ${line}`).join('\n')}`
+			: '';
+	return servicesYaml + envYaml;
+}
+
 function setupSteps(ctx: Context, indent: string): string {
 	const steps = [`- uses: ${actions.checkout}`, `- uses: ${actions.setupJust}`];
 	if (ctx.hasCsharp) {
@@ -92,22 +136,7 @@ ${setupSteps(ctx, '      ')}
 	const web = ctx.frontends[0];
 	if (ctx.answers.extras.tests && web) {
 		const backend = ctx.backends[0];
-		const dbEnv =
-			backend && ctx.hasDatabase
-				? `
-    services:
-      db:
-        image: ${images.postgres}
-        env:
-          POSTGRES_PASSWORD: ci
-          POSTGRES_DB: ${ctx.vars['projectSnake']}
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
-    env:
-      # Locally this comes from User Secrets; CI has no secrets to sync, so it's set here.
-      ConnectionStrings__Default: Host=localhost;Database=${ctx.vars['projectSnake']};Username=postgres;Password=ci`
-				: '';
+		const dbEnv = backend ? e2eServices(ctx) : '';
 		yaml += `
   e2e:
     name: End-to-end tests

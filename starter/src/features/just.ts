@@ -146,7 +146,7 @@ function addCommonRecipes(ctx: Context): void {
 		add({
 			group: 'check',
 			name: 'test',
-			doc: 'Run the tests (API tests need Docker)',
+			doc: ctx.hasCompose ? 'Run the tests (API tests need Docker)' : 'Run the tests',
 			lines: checks.test,
 		});
 	}

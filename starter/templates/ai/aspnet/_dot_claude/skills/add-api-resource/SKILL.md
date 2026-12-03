@@ -34,8 +34,8 @@ and mirror it exactly. Below, `Order`/`Orders` stands for the new resource.
 
 ## Tests
 
-Add `<%= apiTestsDir %>/OrdersTests.cs`, mirroring the existing tests (`[Collection(ApiCollection.Name)]`, real
-PostgreSQL in Docker). Cover create and get, a 400, a 404, update, patch and delete.
+Add `<%= apiTestsDir %>/OrdersTests.cs`, mirroring the existing tests (`[Collection(ApiCollection.Name)]`, the
+same database engine as local development). Cover create and get, a 400, a 404, update, patch and delete.
 
 ## Verify
 
