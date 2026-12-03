@@ -130,12 +130,25 @@ function addPackageJson(ctx: Context): void {
 			'packages:',
 			...packages.map((pkg) => `  - ${pkg}`),
 			'',
-			// pnpm 10 blocks install scripts unless listed; these native helpers work without theirs.
-			'onlyBuiltDependencies:',
-			'  - esbuild',
+			// pnpm runs no install scripts unless listed here, and stops at any it doesn't know about.
+			// false: these ship prebuilt binaries, and their scripts only build from source as a fallback.
+			'allowBuilds:',
+			...Object.entries(allowBuilds(ctx)).map(([name, allow]) => `  '${name}': ${allow}`),
 			'',
 		].join('\n'),
 	);
+}
+
+function allowBuilds(ctx: Context): Record<string, boolean> {
+	const builds: Record<string, boolean> = { esbuild: true };
+	const frameworks = new Set(ctx.frontends.map((app) => app.framework));
+	if (frameworks.has('angular')) {
+		Object.assign(builds, { '@parcel/watcher': false, lmdb: false, 'msgpackr-extract': false });
+	}
+	if (frameworks.has('next') || frameworks.has('astro')) {
+		builds['sharp'] = false;
+	}
+	return builds;
 }
 
 // Angular templates need Prettier's Angular parser; other HTML (like Vite's index.html) is plain HTML.

@@ -19,7 +19,7 @@ export const dotnet = {
 } as const;
 
 export const node = {
-	pnpm: '10.33.0',
+	pnpm: '12.26.0',
 	yarn: '4.19.0',
 	bun: '1.4.5',
 	angular: '^22.3.0',
