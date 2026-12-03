@@ -1,5 +1,5 @@
 import type { Context } from '../context.ts';
-import type { NextApp, ReactApp } from '../model.ts';
+import type { AstroApp, NextApp, ReactApp } from '../model.ts';
 
 type Doc = { file: string; title: string; summary: string; body: string };
 
@@ -240,6 +240,9 @@ function web(ctx: Context): Doc {
 	if (app.framework === 'next') {
 		return nextWeb(ctx, app);
 	}
+	if (app.framework === 'astro') {
+		return astroWeb(app);
+	}
 	return {
 		file: 'web.md',
 		title: 'The web app',
@@ -400,6 +403,91 @@ function secretDestinations(ctx: Context): string[] {
 		lines.push('- Docker: `.env`, ignored by git.');
 	}
 	return lines;
+}
+
+const astroContent: Record<AstroApp['options']['cms'], (dir: string) => string> = {
+	none: (dir) => `
+## Content
+
+Posts are Markdown files in \`${dir}/src/content/posts/\`. Their fields are checked against
+\`src/content.config.ts\`, so a post missing a title fails the build instead of rendering a broken page.
+`,
+	sveltia: (dir) => `
+## Content: Sveltia CMS
+
+Posts are Markdown files in \`${dir}/src/content/posts/\`, edited at \`/admin\` with
+[Sveltia CMS](https://github.com/sveltia/sveltia-cms). Every save is a commit, so content changes deploy like code.
+The fields editors see are in \`public/admin/config.yml\`; keep them in step with \`src/content.config.ts\`.
+
+**Locally:** with \`just dev\` running, open http://localhost:4200/admin/index.html in Chrome or Edge (the
+dev server only serves it by its full name) and choose **Work with
+Local Repository**, then pick this repository's folder. Changes are written straight to your files.
+
+**On the live site:** editors sign in with GitHub, so each needs access to this repository. Set \`repo\` in
+\`config.yml\` if it still says \`OWNER\`. Two ways to sign in:
+
+- **A token**, with nothing to set up: each editor creates a fine-grained GitHub token with read and write access to
+  this repository's contents and uses **Sign In Using Access Token**.
+- **Sign in with GitHub**: deploy [sveltia-cms-auth](https://github.com/sveltia/sveltia-cms-auth) to Cloudflare
+  Workers once (it can serve every site), and set its URL as \`base_url\` in \`config.yml\`.
+
+The CMS script is pinned to an exact version with an integrity hash in \`public/admin/index.html\`. To update it,
+change the version and the hash together (\`openssl dgst -sha384 -binary sveltia-cms.js | base64\`).
+`,
+	pages: (dir) => `
+## Content: Pages CMS
+
+Posts are Markdown files in \`${dir}/src/content/posts/\`, edited with [Pages CMS](https://pagescms.org). Every
+save is a commit, so content changes deploy like code. The fields editors see are in \`.pages.yml\` at the
+repository root; keep them in step with \`src/content.config.ts\`.
+
+Pages CMS runs outside this site: use the hosted app at app.pagescms.org, or one self-hosted instance for all your
+sites ([self-hosting](https://pagescms.org/docs/self-hosting/)). Install its GitHub App on this repository, then
+invite editors by email: they don't need GitHub accounts.
+`,
+	sanity: (dir) => `
+## Content: Sanity
+
+Posts live in [Sanity](https://www.sanity.io), edited in the Studio at \`/admin\`. Their fields are defined in
+\`src/sanity/schema/\`. Pages are built from the content at build time, so a published change appears after the
+next build; set up a Sanity webhook that triggers your deploy to make that automatic.
+
+**Connecting it the first time:**
+
+1. Create a project at [sanity.io/manage](https://www.sanity.io/manage) with a \`production\` dataset.
+2. \`just secrets-edit ${dir}\` and set \`PUBLIC_SANITY_PROJECT_ID\`. Everyone gets it with \`just secrets-sync\`.
+3. In the project's API settings, add http://localhost:4200 and the live site's URL as CORS origins, with
+   credentials allowed, so the Studio can sign in.
+
+Until step 2, the site builds and shows no posts, which keeps CI green from the first commit.
+`,
+};
+
+function astroWeb(app: AstroApp): Doc {
+	const daisy = app.options.uiLibrary === 'daisyui';
+	const components = daisy
+		? '\n\nComponents are styled with [daisyUI](https://daisyui.com) classes (`btn`, `card`, `navbar`…) on top of Tailwind.'
+		: '';
+	return {
+		file: 'web.md',
+		title: 'The website',
+		summary: `the Astro site in ${app.name}/`,
+		body: `
+A static site built with [Astro](https://astro.build): every page is rendered to HTML at build time and ships no
+JavaScript unless a component asks for it. Code lives in \`${app.name}/src/\`:
+
+| Folder | What goes there |
+|---|---|
+| \`pages/\` | One file per route; \`[slug].astro\` builds one page per post |
+| \`layouts/\` | Page shells: header, \`<head>\`, styles |
+| \`lib/\` | TypeScript helpers |${components}
+${astroContent[app.options.cms](app.name)}
+## Settings
+
+Environment variables, listed in \`.env.example\` and written to \`.env.local\` by \`just secrets-sync\`. Only names
+starting with \`PUBLIC_\` reach the browser.
+`,
+	};
 }
 
 function contract(ctx: Context): Doc {

@@ -28,8 +28,11 @@ export function seedSecrets(answers: Answers): Record<string, Record<string, unk
 						}
 					: {};
 		} else {
-			// Next.js settings are environment variables; its .env.example already holds the local defaults.
-			seeds[app.name] = app.framework === 'next' ? {} : { environment: 'development' };
+			// Next.js and Astro settings are environment variables; their .env.example holds the local defaults.
+			seeds[app.name] =
+				app.framework === 'next' || app.framework === 'astro'
+					? {}
+					: { environment: 'development' };
 		}
 	}
 	return seeds;

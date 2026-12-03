@@ -1,4 +1,5 @@
 import type { Context } from '../context.ts';
+import type { FrontendApp } from '../model.ts';
 
 export function hooks(ctx: Context): void {
 	if (!ctx.answers.extras.hooks) {
@@ -13,7 +14,7 @@ export function hooks(ctx: Context): void {
 		for (const app of ctx.frontends) {
 			project.addFile(
 				`.githooks/pre-commit.d/40-eslint-${app.name}`,
-				eslintCheck(app.name, app.framework === 'angular' ? 'ts|html' : 'ts|tsx'),
+				eslintCheck(app.name, lintedExtensions[app.framework]),
 			);
 		}
 	}
@@ -86,6 +87,13 @@ if ! pnpm exec prettier --check --log-level warn --ignore-unknown "$@"; then
 fi
 `;
 }
+
+const lintedExtensions: Record<FrontendApp['framework'], string> = {
+	angular: 'ts|html',
+	react: 'ts|tsx',
+	next: 'ts|tsx',
+	astro: 'ts|astro',
+};
 
 function eslintCheck(dir: string, extensions: string): string {
 	return `files=$(printf '%s\\n' "$STAGED_FILES" | grep -E '^${dir}/.+\\.(${extensions})$')

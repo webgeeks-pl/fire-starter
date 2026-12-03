@@ -62,6 +62,20 @@ export const node = {
 	next: '^16.5.0',
 	nextEslint: '^16.5.0',
 	nodeTypes: '^24.0.0',
+	astro: '^7.4.14',
+	astroCheck: '^0.9.12',
+	astroReact: '^7.1.9',
+	eslintAstro: '^3.2.3',
+	prettierAstro: '^1.1.2',
+	daisyui: '^5.8.3',
+	tailwindTypography: '^0.5.20',
+	sanity: '^6.27.0',
+	sanityAstro: '^4.1.1',
+	sanityClient: '^8.17.0',
+	portableTextToHtml: '^6.0.0',
+	styledComponents: '^6.7.0',
+	reactIs: '^19.3.1',
+	reactIsTypes: '^19.3.0',
 } as const;
 
 export const images = {

@@ -6,11 +6,13 @@ import {
 	type Answers,
 	type App,
 	type AspnetApp,
+	type AstroApp,
 	type Content,
 	type Database,
 	defaultBranches,
 	defaultExtras,
 	type Extras,
+	type FrontendApp,
 	type ReactApp,
 } from './model.ts';
 import { validateAppName, validateProjectName } from './naming.ts';
@@ -78,12 +80,28 @@ const angularDefaults: AngularApp['options'] = {
 	i18n: 'none',
 };
 const reactDefaults: ReactApp['options'] = { styling: 'tailwind', uiLibrary: 'shadcn' };
+const astroDefaults: AstroApp['options'] = {
+	styling: 'tailwind',
+	uiLibrary: 'daisyui',
+	cms: 'sveltia',
+};
+const cmsLabels: Record<AstroApp['options']['cms'], string> = {
+	sveltia: 'Sveltia CMS',
+	pages: 'Pages CMS',
+	sanity: 'Sanity',
+	none: 'Markdown files',
+};
 const aspnetDefaults: AspnetApp['options'] = { apiStyle: 'controllers', apiUi: 'scalar' };
 
 export function describeApp(app: App): string {
 	if (app.framework === 'angular') {
 		const styling = { tailwind: 'Tailwind', css: 'CSS', scss: 'SCSS' }[app.options.styling];
 		return `Angular · ${styling}`;
+	}
+	if (app.framework === 'astro') {
+		const styling = app.options.styling === 'tailwind' ? 'Tailwind' : 'CSS';
+		const ui = app.options.uiLibrary === 'daisyui' ? ' · daisyUI' : '';
+		return `Astro · ${styling}${ui} · ${cmsLabels[app.options.cms]}`;
 	}
 	if (app.framework === 'react' || app.framework === 'next') {
 		const styling = app.options.styling === 'tailwind' ? 'Tailwind' : 'CSS';
@@ -141,6 +159,61 @@ async function customizeReact(options: ReactApp['options']): Promise<ReactApp['o
 	return { styling, uiLibrary };
 }
 
+async function customizeAstro(options: AstroApp['options']): Promise<AstroApp['options']> {
+	const cms = await ask(
+		p.select<AstroApp['options']['cms']>({
+			message: 'Content',
+			initialValue: options.cms,
+			options: [
+				{
+					value: 'sveltia',
+					label: 'Sveltia CMS',
+					hint: 'content in git, editors sign in with GitHub, nothing to host',
+				},
+				{
+					value: 'pages',
+					label: 'Pages CMS',
+					hint: 'content in git, editors invited by email',
+				},
+				{
+					value: 'sanity',
+					label: 'Sanity',
+					hint: 'hosted content and images, live preview',
+				},
+				{ value: 'none', label: 'Markdown files', hint: 'edited in the repo, no CMS' },
+			],
+		}),
+	);
+	const styling = await ask(
+		p.select<AstroApp['options']['styling']>({
+			message: 'Styling',
+			initialValue: options.styling,
+			options: [
+				{ value: 'tailwind', label: 'Tailwind CSS' },
+				{ value: 'css', label: 'Plain CSS' },
+			],
+		}),
+	);
+	if (styling === 'css') {
+		return { styling, uiLibrary: 'none', cms };
+	}
+	const uiLibrary = await ask(
+		p.select<AstroApp['options']['uiLibrary']>({
+			message: 'Components',
+			initialValue: options.uiLibrary,
+			options: [
+				{
+					value: 'daisyui',
+					label: 'daisyUI',
+					hint: 'ready-made component classes for Tailwind',
+				},
+				{ value: 'none', label: 'None' },
+			],
+		}),
+	);
+	return { styling, uiLibrary, cms };
+}
+
 async function customizeAspnet(options: AspnetApp['options']): Promise<AspnetApp['options']> {
 	const apiStyle = await ask(
 		p.select({
@@ -186,7 +259,7 @@ async function askApp(apps: App[], existing?: App): Promise<App> {
 					{
 						value: 'frontend' as const,
 						label: 'Frontend',
-						hint: 'Angular, React, Next.js',
+						hint: 'Angular, React, Next.js, Astro',
 					},
 					{ value: 'backend' as const, label: 'Backend', hint: 'ASP.NET (C#)' },
 				],
@@ -209,39 +282,40 @@ async function askApp(apps: App[], existing?: App): Promise<App> {
 	let app: App;
 	if (kind === 'frontend') {
 		const framework = await ask(
-			p.select({
+			p.select<FrontendApp['framework']>({
 				message: 'Framework',
-				initialValue: (existing?.kind === 'frontend' ? existing.framework : 'angular') as
-					'angular' | 'react' | 'next',
+				initialValue: existing?.kind === 'frontend' ? existing.framework : 'angular',
 				options: [
-					{ value: 'angular' as const, label: 'Angular' },
-					{ value: 'react' as const, label: 'React', hint: 'single-page app with Vite' },
-					{
-						value: 'next' as const,
-						label: 'Next.js',
-						hint: 'React rendered on the server',
-					},
+					{ value: 'angular', label: 'Angular' },
+					{ value: 'react', label: 'React', hint: 'single-page app with Vite' },
+					{ value: 'next', label: 'Next.js', hint: 'React rendered on the server' },
+					{ value: 'astro', label: 'Astro', hint: 'content sites, with a CMS' },
 				],
 			}),
 		);
-		app =
-			framework === 'angular'
-				? {
-						kind,
-						framework,
-						name,
-						options:
-							existing?.framework === 'angular' ? existing.options : angularDefaults,
-					}
-				: {
-						kind,
-						framework,
-						name,
-						options:
-							existing?.framework === 'react' || existing?.framework === 'next'
-								? existing.options
-								: reactDefaults,
-					};
+		const same = existing?.kind === 'frontend' && existing.framework === framework;
+		if (framework === 'angular') {
+			app = {
+				kind,
+				framework,
+				name,
+				options: same ? (existing as AngularApp).options : angularDefaults,
+			};
+		} else if (framework === 'astro') {
+			app = {
+				kind,
+				framework,
+				name,
+				options: same ? (existing as AstroApp).options : astroDefaults,
+			};
+		} else {
+			// React and Next.js share their options, so switching between them keeps the choices.
+			const options =
+				existing?.framework === 'react' || existing?.framework === 'next'
+					? existing.options
+					: reactDefaults;
+			app = { kind, framework, name, options };
+		}
 	} else {
 		app = {
 			kind,
@@ -263,6 +337,8 @@ async function askApp(apps: App[], existing?: App): Promise<App> {
 	if (choice === 'customize') {
 		if (app.framework === 'angular') {
 			app = { ...app, options: await customizeAngular(app.options) };
+		} else if (app.framework === 'astro') {
+			app = { ...app, options: await customizeAstro(app.options) };
 		} else if (app.framework === 'react' || app.framework === 'next') {
 			app = { ...app, options: await customizeReact(app.options) };
 		} else {

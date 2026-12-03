@@ -53,7 +53,8 @@ export function createContext(answers: Answers): Context {
 		hasJs: frontends.length > 0,
 		hasCsharp,
 		hasDatabase: answers.databases.length > 0,
-		contract: hasCsharp && frontends.length > 0,
+		// Astro sites get content from a CMS, not the API, so they alone don't need the contract.
+		contract: hasCsharp && frontends.some((app) => app.framework !== 'astro'),
 		ports,
 		csharp: {
 			solution: `${pascal}.slnx`,

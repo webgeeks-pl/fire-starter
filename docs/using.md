@@ -12,14 +12,16 @@ answer before anything is created.
 
 ## What it can make
 
-|          | Choices                                                                                                   |
-| -------- | --------------------------------------------------------------------------------------------------------- |
-| Frontend | Angular (Tailwind, CSS or SCSS) · React with Vite or Next.js (Tailwind with or without shadcn/ui, or CSS) |
-| Backend  | ASP.NET (controllers or minimal APIs; Scalar or Swagger UI)                                               |
-| Database | PostgreSQL                                                                                                |
+|          | Choices                                                                                                              |
+| -------- | -------------------------------------------------------------------------------------------------------------------- |
+| Frontend | Angular (Tailwind, CSS or SCSS) · React with Vite or Next.js (Tailwind with or without shadcn/ui, or CSS)            |
+| Website  | Astro, with content from Sveltia CMS, Pages CMS, Sanity or plain Markdown (Tailwind with or without daisyUI, or CSS) |
+| Backend  | ASP.NET (controllers or minimal APIs; Scalar or Swagger UI)                                                          |
+| Database | PostgreSQL                                                                                                           |
 
 A frontend and a backend together get a typed API contract between them. The example is a small
 Products feature on both sides; it needs a backend with a database, so without one the apps start clean.
+An Astro site gets its content from the CMS instead of the API, and its example is a small blog.
 
 ## What you need
 

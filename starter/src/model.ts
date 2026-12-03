@@ -39,7 +39,21 @@ export type NextApp = {
 	options: ReactOptions;
 };
 
-export type FrontendApp = AngularApp | ReactApp | NextApp;
+// Astro sites get their content from a CMS rather than the API. daisyUI is Tailwind-based, like shadcn/ui for React.
+export type AstroOptions = {
+	styling: 'tailwind' | 'css';
+	uiLibrary: 'daisyui' | 'none';
+	cms: 'sveltia' | 'pages' | 'sanity' | 'none';
+};
+
+export type AstroApp = {
+	kind: 'frontend';
+	framework: 'astro';
+	name: string;
+	options: AstroOptions;
+};
+
+export type FrontendApp = AngularApp | ReactApp | NextApp | AstroApp;
 
 export type AspnetApp = {
 	kind: 'backend';

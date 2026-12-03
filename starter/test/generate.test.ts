@@ -17,6 +17,19 @@ function reactApp(
 	return { kind: 'frontend', framework, name: 'web', options: { styling, uiLibrary } };
 }
 
+function astroApp(
+	cms: 'sveltia' | 'pages' | 'sanity' | 'none',
+	styling: 'tailwind' | 'css',
+	uiLibrary: 'daisyui' | 'none',
+): Answers['apps'][number] {
+	return {
+		kind: 'frontend',
+		framework: 'astro',
+		name: 'web',
+		options: { styling, uiLibrary, cms },
+	};
+}
+
 function aspnetApp(): Answers['apps'][number] {
 	return {
 		kind: 'backend',
@@ -59,6 +72,18 @@ const variants: Record<string, Answers> = {
 	'react only': answers({ databases: [], apps: [reactApp('tailwind', 'none')] }),
 	'next.js with shadcn/ui': answers({
 		apps: [reactApp('tailwind', 'shadcn', 'next'), aspnetApp()],
+	}),
+	'astro with sveltia and daisyUI': answers({
+		databases: [],
+		apps: [astroApp('sveltia', 'tailwind', 'daisyui')],
+	}),
+	'astro with pages cms, plain CSS, clean': answers({
+		content: 'clean',
+		databases: [],
+		apps: [astroApp('pages', 'css', 'none')],
+	}),
+	'astro with sanity, next to an API': answers({
+		apps: [astroApp('sanity', 'tailwind', 'none'), aspnetApp()],
 	}),
 	'next.js, plain CSS, alone': answers({
 		databases: [],
@@ -200,6 +225,47 @@ describe('next.js', () => {
 
 	it('marks shadcn/ui for server components', () => {
 		expect(JSON.parse(full.get('web/components.json')!)).toMatchObject({ rsc: true });
+	});
+});
+
+describe('astro', () => {
+	const sveltia = generate(variants['astro with sveltia and daisyUI']!).render();
+	const pages = generate(variants['astro with pages cms, plain CSS, clean']!).render();
+	const sanity = generate(variants['astro with sanity, next to an API']!).render();
+
+	it('wires only the chosen CMS', () => {
+		expect(sveltia.has('web/public/admin/config.yml')).toBe(true);
+		expect(sveltia.has('.pages.yml')).toBe(false);
+		expect(pages.get('.pages.yml')).toContain('path: web/src/content/posts');
+		expect(pages.has('web/public/admin/index.html')).toBe(false);
+		expect(sanity.get('web/astro.config.mjs')).toContain("studioBasePath: '/admin'");
+		expect(sanity.has('web/src/content.config.ts')).toBe(false);
+	});
+
+	it('pins the Sveltia script with an integrity hash', () => {
+		expect(sveltia.get('web/public/admin/index.html')).toMatch(
+			/@sveltia\/cms@\d+\.\d+\.\d+.*\n.*integrity="sha384-/,
+		);
+	});
+
+	it('adds sample posts only to the example', () => {
+		expect(sveltia.has('web/src/content/posts/hello-world.md')).toBe(true);
+		expect(pages.has('web/src/content/posts/hello-world.md')).toBe(false);
+	});
+
+	it("doesn't generate the API contract for a CMS site", () => {
+		expect(sanity.has('libs/api-client/package.json')).toBe(false);
+		expect(sanity.get('web/package.json')).not.toContain('api-client');
+	});
+
+	it('formats .astro files with the Astro plugin, before the Tailwind one', () => {
+		expect(JSON.parse(sveltia.get('.prettierrc')!)).toMatchObject({
+			plugins: ['prettier-plugin-astro', 'prettier-plugin-tailwindcss'],
+		});
+	});
+
+	it('leaves the Sanity project ID for the team to fill in', () => {
+		expect(sanity.get('web/.env.example')).toMatch(/^PUBLIC_SANITY_PROJECT_ID=$/m);
 	});
 });
 

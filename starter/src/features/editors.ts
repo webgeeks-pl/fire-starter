@@ -17,6 +17,9 @@ function vscode(ctx: Context): void {
 	if (ctx.frontends.some((app) => app.framework === 'angular')) {
 		recommendations.push('angular.ng-template');
 	}
+	if (ctx.frontends.some((app) => app.framework === 'astro')) {
+		recommendations.push('astro-build.astro-vscode');
+	}
 	if (ctx.frontends.length > 0) {
 		recommendations.push('firefox-devtools.vscode-firefox-debug');
 	}

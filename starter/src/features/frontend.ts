@@ -8,12 +8,12 @@ export function hasExample(ctx: Context): boolean {
 
 /** The package.json script that runs the dev server. In Next.js, `start` means the production server. */
 export function devScript(app: FrontendApp): string {
-	return app.framework === 'next' ? 'dev' : 'start';
+	return app.framework === 'next' || app.framework === 'astro' ? 'dev' : 'start';
 }
 
-/** Single-page apps read settings from /config.json at runtime; Next.js reads environment variables on the server. */
+/** Single-page apps read settings from /config.json at runtime; Next.js and Astro read environment variables. */
 export function usesConfigJson(app: FrontendApp): boolean {
-	return app.framework !== 'next';
+	return app.framework === 'angular' || app.framework === 'react';
 }
 
 /** Lets `pnpm dlx shadcn add` drop new components where the existing ones are. */
@@ -39,10 +39,15 @@ export function sortKeys(record: Record<string, string>): Record<string, string>
 	return Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-export function addE2e(ctx: Context, app: FrontendApp): void {
+/** Astro sites don't talk to the API, so their tests bring their own spec and start no backend. */
+export function addE2e(
+	ctx: Context,
+	app: FrontendApp,
+	options: { spec?: string; withApi?: boolean } = {},
+): void {
 	const { project } = ctx;
 	const port = ctx.ports.get(app.name);
-	const backend = ctx.backends[0];
+	const backend = options.withApi === false ? undefined : ctx.backends[0];
 	const servers = [
 		backend &&
 			`		{
@@ -81,8 +86,10 @@ ${servers.join('\n')}
 `,
 	);
 
-	const spec = hasExample(ctx)
-		? `import { expect, test } from '@playwright/test';
+	const spec =
+		options.spec ??
+		(hasExample(ctx)
+			? `import { expect, test } from '@playwright/test';
 
 test('create a product and see it in the list', async ({ page }) => {
 	const name = \`Mug \${Date.now()}\`;
@@ -96,14 +103,14 @@ test('create a product and see it in the list', async ({ page }) => {
 	await expect(page.getByRole('link', { name })).toBeVisible();
 });
 `
-		: `import { expect, test } from '@playwright/test';
+			: `import { expect, test } from '@playwright/test';
 
 test('the app starts', async ({ page }) => {
 	await page.goto('/');
 
 	await expect(page.getByRole('heading', { name: 'It works.' })).toBeVisible();
 });
-`;
+`);
 	project.addFile(`${app.name}/e2e/app.spec.ts`, spec);
 	project.addRecipe({
 		group: 'check',

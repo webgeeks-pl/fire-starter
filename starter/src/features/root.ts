@@ -51,6 +51,7 @@ export function root(ctx: Context): void {
 			prettierConfig(
 				tailwind,
 				angularApps.map((app) => app.name),
+				ctx.frontends.some((app) => app.framework === 'astro'),
 			),
 		);
 		project.addFile(
@@ -60,6 +61,7 @@ export function root(ctx: Context): void {
 				'**/dist/',
 				'**/.angular/',
 				'**/.next/',
+				'**/.astro/',
 				'**/bin/',
 				'**/obj/',
 				// Written by geek secrets sync on each machine, and ignored by git.
@@ -82,6 +84,9 @@ function addPackageJson(ctx: Context): void {
 	const { project, answers } = ctx;
 	const tailwind = ctx.frontends.some((app) => app.options.styling === 'tailwind');
 	const devDependencies: Record<string, string> = { prettier: node.prettier };
+	if (ctx.frontends.some((app) => app.framework === 'astro')) {
+		devDependencies['prettier-plugin-astro'] = node.prettierAstro;
+	}
 	if (tailwind) {
 		devDependencies['prettier-plugin-tailwindcss'] = node.prettierTailwind;
 	}
@@ -116,7 +121,15 @@ function addPackageJson(ctx: Context): void {
 }
 
 // Angular templates need Prettier's Angular parser; other HTML (like Vite's index.html) is plain HTML.
-function prettierConfig(tailwind: boolean, angularDirs: string[]): Record<string, unknown> {
+function prettierConfig(
+	tailwind: boolean,
+	angularDirs: string[],
+	astro: boolean,
+): Record<string, unknown> {
+	const plugins = [
+		...(astro ? ['prettier-plugin-astro'] : []),
+		...(tailwind ? ['prettier-plugin-tailwindcss'] : []),
+	];
 	return {
 		printWidth: 100,
 		tabWidth: 4,
@@ -124,7 +137,8 @@ function prettierConfig(tailwind: boolean, angularDirs: string[]): Record<string
 		singleQuote: true,
 		trailingComma: 'all',
 		endOfLine: 'lf',
-		...(tailwind ? { plugins: ['prettier-plugin-tailwindcss'] } : {}),
+		// The Tailwind plugin must come last: it wraps whichever parser formats the file.
+		...(plugins.length > 0 ? { plugins } : {}),
 		overrides: [
 			...angularDirs.map((dir) => ({
 				files: `${dir}/**/*.html`,
