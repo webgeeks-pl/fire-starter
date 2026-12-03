@@ -193,6 +193,30 @@ const variants: Record<string, Answers> = {
 			aspnetApp(),
 		],
 	}),
+	'next on the server with an API': answers({
+		apps: [
+			{
+				kind: 'frontend',
+				framework: 'next',
+				name: 'shop',
+				options: { styling: 'tailwind', uiLibrary: 'shadcn' },
+			},
+			aspnetApp(),
+		],
+		auth: 'oidc',
+	}),
+	'next on vercel': answers({
+		apps: [
+			{
+				kind: 'frontend',
+				framework: 'next',
+				name: 'shop',
+				options: { styling: 'tailwind', uiLibrary: 'shadcn' },
+			},
+			aspnetApp(),
+		],
+		hosting: { database: 'server', frontends: { shop: 'vercel' } },
+	}),
 	'astro site alone': answers({
 		apps: [
 			{
@@ -643,6 +667,30 @@ describe('deploying frontends', () => {
 		expect(files.get('site/Dockerfile')).toContain(
 			'node deploy/env-file.mjs /run/secrets/site',
 		);
+	});
+
+	it('runs Next.js as a standalone server with its own domain, passing /api on itself', () => {
+		const files = generate(variants['next on the server with an API']!).render();
+		const services = compose(files).services;
+		expect(services.shop.environment.API_URL).toBe('http://api:8080');
+		expect(services.shop.networks).toEqual(['default', 'proxy']);
+		expect(services.shop.labels).toContain(
+			'traefik.http.routers.demo-shop-${ENVIRONMENT}-shop.rule=Host(`${SHOP_DOMAIN:?}`)',
+		);
+		expect(services.api.labels.join()).not.toContain('SHOP_DOMAIN');
+		expect(files.get('shop/next.config.ts')).toContain("output: 'standalone'");
+		expect(files.get('shop/Dockerfile')).toContain(
+			'CMD ["node", "--import", "./load-secrets.mjs", "shop/server.js"]',
+		);
+		expect(files.has('deploy/load-secrets.mjs')).toBe(true);
+	});
+
+	it('deploys Next.js to Vercel with its secrets as environment variables', () => {
+		const files = generate(variants['next on vercel']!).render();
+		const steps = JSON.stringify(workflow(files).jobs.shop.steps);
+		expect(steps).toContain('node deploy/vercel-env.mjs <<< \\"$SHOP_SECRETS\\" | xargs -0');
+		expect(steps).not.toContain('vercel.json');
+		expect(files.get('shop/next.config.ts')).not.toContain('standalone');
 	});
 
 	it('deploys a site with no API', () => {

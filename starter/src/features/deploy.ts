@@ -1,5 +1,5 @@
 import type { Context } from '../context.ts';
-import { type AspnetApp, type FrontendApp, deployedApps, deploys, frontendHost } from '../model.ts';
+import { type AspnetApp, type FrontendApp, deploys, frontendHost } from '../model.ts';
 import { node, images, deployTools } from '../versions.ts';
 import { actions, setupSteps } from './ci.ts';
 
@@ -20,9 +20,7 @@ export function runnerLabel(ctx: Context, environment: string): string {
 
 /** Frontends that deploy, with where. */
 function frontends(ctx: Context): { app: FrontendApp; host: ReturnType<typeof frontendHost> }[] {
-	return deployedApps(ctx.answers)
-		.filter((app): app is FrontendApp => app.kind === 'frontend')
-		.map((app) => ({ app, host: frontendHost(ctx.answers, app) }));
+	return ctx.frontends.map((app) => ({ app, host: frontendHost(ctx.answers, app) }));
 }
 
 function serverFrontends(ctx: Context): FrontendApp[] {
@@ -38,10 +36,23 @@ function usesServer(ctx: Context): boolean {
 
 /**
  * The GitHub variable that holds a server app's domain. The API and the first frontend share DOMAIN (the API
- * answers /api there); any other frontend on the server gets its own.
+ * answers /api there); any other frontend on the server gets its own. So does a Next.js app next to an API: it
+ * passes /api on itself, with the user's session.
  */
 function domainVariable(ctx: Context, app: FrontendApp): string {
-	return serverFrontends(ctx).indexOf(app) <= 0 ? 'DOMAIN' : `${envName(app.name)}_DOMAIN`;
+	const sharing = serverFrontends(ctx).filter((site) => !ctx.backends[0] || !isNext(site));
+	return sharing.indexOf(app) === 0 ? 'DOMAIN' : `${envName(app.name)}_DOMAIN`;
+}
+
+/** The domains the API answers /api on: those of the frontends that call it directly from the browser. */
+function apiDomainVariables(ctx: Context): string[] {
+	return [
+		'DOMAIN',
+		...serverFrontends(ctx)
+			.filter((app) => !isNext(app))
+			.map((app) => domainVariable(ctx, app))
+			.filter((variable) => variable !== 'DOMAIN'),
+	];
 }
 
 function envName(app: string): string {
@@ -51,6 +62,11 @@ function envName(app: string): string {
 /** Single-page apps read config.json at runtime and route in the browser; Astro sites are plain pages. */
 function isSpa(app: FrontendApp): boolean {
 	return app.framework === 'angular' || app.framework === 'react';
+}
+
+/** Next.js runs a Node server, and reads its settings from the environment while running. */
+function isNext(app: FrontendApp): boolean {
+	return app.framework === 'next';
 }
 
 /** Where a frontend's build ends up, from the repository root. */
@@ -80,7 +96,9 @@ export function deploy(ctx: Context): void {
 		project.addFile(`${api.name}/Dockerfile`, dockerfile(ctx, api));
 	}
 	for (const { app, host } of frontends(ctx)) {
-		if (host === 'server') {
+		if (host === 'server' && isNext(app)) {
+			project.addFile(`${app.name}/Dockerfile`, nextDockerfile(ctx, app));
+		} else if (host === 'server') {
 			project.addFile(`${app.name}/Dockerfile`, frontendDockerfile(ctx, app));
 			project.addFile(`${app.name}/Caddyfile`, caddyfile(app));
 		}
@@ -91,8 +109,14 @@ export function deploy(ctx: Context): void {
 			}
 		}
 	}
-	if (frontends(ctx).some(({ app }) => !isSpa(app))) {
+	if (frontends(ctx).some(({ app }) => app.framework === 'astro')) {
 		project.addFile('deploy/env-file.mjs', envFileScript);
+	}
+	if (serverFrontends(ctx).some(isNext)) {
+		project.addFile('deploy/load-secrets.mjs', loadSecretsScript);
+	}
+	if (frontends(ctx).some(({ app, host }) => isNext(app) && host === 'vercel')) {
+		project.addFile('deploy/vercel-env.mjs', vercelEnvScript);
 	}
 	if (usesServer(ctx)) {
 		project.addFile('.dockerignore', dockerignore());
@@ -165,6 +189,36 @@ ${buildStep}
 FROM ${images.caddy}
 COPY ${app.name}/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /src/${buildOutput(app)} /srv
+`;
+}
+
+function nextDockerfile(ctx: Context, app: FrontendApp): string {
+	const api = ctx.backends[0];
+	return `# Built from the repository root (deploy/compose.yaml sets the context): the workspace installs as a whole.
+FROM ${images.node} AS build
+${packageManagerSetup(ctx)}WORKDIR /src
+COPY . .
+RUN ${ctx.pm.ciInstall}
+# Standalone: a server.js with only the packages it uses (next.config.ts).
+ENV NEXT_STANDALONE=1 NEXT_TELEMETRY_DISABLED=1${
+		api
+			? `
+# The rewrite of /api to the API is fixed at build time; inside compose the API is always at this address.
+ENV API_URL=http://${api.name}:8080`
+			: ''
+	}
+RUN ${ctx.pm.run(app, 'build')} && mkdir -p ${app.name}/public
+
+FROM ${images.node}
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000 SECRETS_FILE=/run/secrets/${app.name}
+COPY --from=build /src/${app.name}/.next/standalone ./
+# The standalone build leaves the static files out: a CDN could serve them. Here the server does.
+COPY --from=build /src/${app.name}/.next/static ./${app.name}/.next/static
+COPY --from=build /src/${app.name}/public ./${app.name}/public
+COPY deploy/load-secrets.mjs ./
+USER node
+CMD ["node", "--import", "./load-secrets.mjs", "${app.name}/server.js"]
 `;
 }
 
@@ -242,6 +296,39 @@ const values = text ? JSON.parse(text) : {};
 // JSON strings are valid double-quoted .env values, escapes included.
 const lines = Object.entries(values).map(([key, value]) => \`\${key}=\${JSON.stringify(String(value))}\`);
 writeFileSync(to, lines.length > 0 ? lines.join('\\n') + '\\n' : '');
+`;
+
+const loadSecretsScript = `// Runs before the Next.js server starts (its Dockerfile): puts the app's secrets from team-secrets, which
+// compose hands over as JSON in SECRETS_FILE, into process.env, where the app reads its settings.
+import { existsSync, readFileSync } from 'node:fs';
+
+const file = process.env['SECRETS_FILE'];
+const text = file && existsSync(file) ? readFileSync(file, 'utf8').trim() : '';
+for (const [key, value] of Object.entries(text ? JSON.parse(text) : {})) {
+	// Empty means "not set": staging and production start with dev's names and no values. What compose sets
+	// (API_URL) stays.
+	if (value !== '' && value !== null && process.env[key] === undefined) {
+		process.env[key] = String(value);
+	}
+}
+`;
+
+const vercelEnvScript = `// Turns an app's secrets from team-secrets (JSON on stdin, as GitHub holds them) into --env arguments for
+// vercel deploy, so the deployment runs with them. NUL-separated for xargs -0: values may hold anything.
+import { readFileSync } from 'node:fs';
+
+const text = readFileSync(0, 'utf8').trim();
+const values = {
+	...(text ? JSON.parse(text) : {}),
+	// From the environment's DOMAIN on GitHub rather than the secrets.
+	...(process.env['API_URL'] ? { API_URL: process.env['API_URL'] } : {}),
+};
+for (const [key, value] of Object.entries(values)) {
+	// Empty means "not set": staging and production start with dev's names and no values.
+	if (value !== '' && value !== null) {
+		process.stdout.write(\`--env\\0\${key}=\${value}\\0\`);
+	}
+}
 `;
 
 function dockerignore(): string {
@@ -443,12 +530,7 @@ function apiServices(ctx: Context, api: AspnetApp): string {
 			: '';
 	const sqliteVolume = ctx.sql === 'sqlite' ? '\n    volumes:\n      - data:/data' : '';
 	// The API answers /api on the domain of every frontend next to it, so they call it without CORS.
-	const hosts = [
-		'DOMAIN',
-		...serverFrontends(ctx)
-			.map((app) => domainVariable(ctx, app))
-			.filter((variable) => variable !== 'DOMAIN'),
-	]
+	const hosts = apiDomainVariables(ctx)
 		.map((variable) => `Host(\`\${${variable}:?}\`)`)
 		.join(' || ');
 	const rule = `${hosts.includes('||') ? `(${hosts})` : hosts} && (PathPrefix(\`/api\`) || Path(\`/health\`))`;
@@ -487,7 +569,32 @@ ${env.map((line) => `    ${line}`).join('\n')}
 `;
 }
 
+function nextService(ctx: Context, app: FrontendApp): string {
+	const api = ctx.backends[0];
+	return `
+  ${app.name}:
+    build:
+      context: ..
+      dockerfile: ${app.name}/Dockerfile
+    image: ${ctx.answers.name}-${app.name}:\${ENVIRONMENT}
+    restart: unless-stopped${
+		api
+			? `
+    environment:
+      # Server-side calls and /api go straight to the API, inside this project's network.
+      API_URL: http://${api.name}:8080`
+			: ''
+	}
+    # The app's settings from team-secrets; load-secrets.mjs puts them in process.env.
+    secrets: [${app.name}]
+    networks: [${api ? 'default, proxy' : 'proxy'}]
+${routeLabels(ctx, app.name, `Host(\`\${${domainVariable(ctx, app)}:?}\`)`, 3000)}`;
+}
+
 function frontendService(ctx: Context, app: FrontendApp): string {
+	if (isNext(app)) {
+		return nextService(ctx, app);
+	}
 	const spa = isSpa(app);
 	const buildSecret = spa
 		? ''
@@ -625,7 +732,7 @@ function serverJob(ctx: Context): string {
 			),
 		),
 		...secretApps
-			.filter((app) => app === api?.name || isSpa(sites.find((site) => site.name === app)!))
+			.filter((app) => sites.find((site) => site.name === app)?.framework !== 'astro')
 			.map((app) =>
 				requireVariable(
 					secretName(app),
@@ -697,6 +804,9 @@ ${checkSettings(required)}
 /** Puts the app's settings where its build reads them: config.json for an app, a .env file for a site. */
 function settingsStep(app: FrontendApp): string {
 	const secret = secretName(app.name);
+	if (isNext(app)) {
+		return '';
+	}
 	return isSpa(app)
 		? `      - name: Settings
         run: printf '%s' "$${secret}" > ${app.name}/public/config.json`
@@ -708,11 +818,14 @@ function vercelJob(ctx: Context, app: FrontendApp): string {
 	const vercel = (command: string) =>
 		ctx.pm.dlx(`vercel@${deployTools.vercel} ${command} --token "$VERCEL_TOKEN"`);
 	const api = ctx.backends[0];
-	const proxiesApi = Boolean(api) && isSpa(app);
+	// Next.js passes /api on itself (next.config.ts), so it only needs to know where the API is.
+	const proxiesApi = Boolean(api) && (isSpa(app) || isNext(app));
 	const projectVariable = `${envName(app.name)}_VERCEL_PROJECT_ID`;
 	// Rewrites apply only when no file matches, so the built files are served first.
 	const rewrites = [
-		proxiesApi && '{ "source": "/api/:path*", "destination": "$API_URL/api/:path*" }',
+		proxiesApi &&
+			isSpa(app) &&
+			'{ "source": "/api/:path*", "destination": "$API_URL/api/:path*" }',
 		isSpa(app) && '{ "source": "/(.*)", "destination": "/index.html" }',
 	].filter(Boolean);
 	return `
@@ -739,7 +852,7 @@ ${checkSettings([
 		'VERCEL_PROJECT_ID',
 		`the variable ${projectVariable}: the ID of this environment's Vercel project`,
 	),
-	...(isSpa(app)
+	...(app.framework !== 'astro'
 		? [
 				requireVariable(
 					secretName(app.name),
@@ -751,8 +864,7 @@ ${checkSettings([
 		? [requireVariable('API_URL', "the variable DOMAIN: the API server's address")]
 		: []),
 ])}
-${setupSteps(ctx, '      ', true)}
-${settingsStep(app)}
+${setupSteps(ctx, '      ', true)}${settingsStep(app) ? `\n${settingsStep(app)}` : ''}
       # Vercel's documented way to deploy from CI: its CLI builds with the project's settings, then uploads.
       - run: ${vercel('pull --yes --environment=production')}${
 			rewrites.length > 0
@@ -765,8 +877,14 @@ ${settingsStep(app)}
           EOF`
 				: ''
 		}
-      - run: ${vercel('build --prod')}
-      - run: ${vercel('deploy --prebuilt --prod')}
+      - run: ${vercel('build --prod')}${
+			isNext(app)
+				? `
+      - name: Deploy, with the app's settings from team-secrets
+        run: node deploy/vercel-env.mjs <<< "$${secretName(app.name)}" | xargs -0 ${vercel('deploy --prebuilt --prod')}`
+				: `
+      - run: ${vercel('deploy --prebuilt --prod')}`
+		}
 `;
 }
 
@@ -897,9 +1015,10 @@ function serverDocs(ctx: Context, staging: string, production: string): string {
 			databaseOnServer(ctx) &&
 			ctx.hasRedis &&
 			'| `redis` | the cache, empty after a restart |',
-		...serverFrontends(ctx).map(
-			(app) =>
-				`| \`${app.name}\` | the built ${isSpa(app) ? 'app' : 'site'}, served by Caddy on \`https://<${domainVariable(ctx, app)}>\` |`,
+		...serverFrontends(ctx).map((app) =>
+			isNext(app)
+				? `| \`${app.name}\` | the Next.js server on \`https://<${domainVariable(ctx, app)}>\`${api ? ', which passes `/api` on to the API itself' : ''} |`
+				: `| \`${app.name}\` | the built ${isSpa(app) ? 'app' : 'site'}, served by Caddy on \`https://<${domainVariable(ctx, app)}>\` |`,
 		),
 	].filter(Boolean);
 	return `
@@ -955,7 +1074,7 @@ function platformDocs(ctx: Context): string {
 ## On Vercel
 
 ${vercel.map(({ app }) => `\`${app.name}/\``).join(', ')}: GitHub Actions builds ${vercel.length > 1 ? 'them' : 'it'} with Vercel's CLI and uploads the result, so Vercel
-doesn't need access to the repository.${api ? ' Requests to `/api` are passed on to the API on your server: the app calls its own address and needs no CORS.' : ''}
+doesn't need access to the repository.${api ? ' Requests to `/api` are passed on to the API on your server: the app calls its own address and needs no CORS.' : ''}${vercel.some(({ app }) => isNext(app)) ? " A Next.js app gets its secrets from team-secrets as the deployment's environment variables." : ''}
 
 Once, on Vercel: create a token (**Account Settings → Tokens**) and note your team's ID (**Team Settings →
 General**). Per environment, create a project for each app, e.g. \`${ctx.answers.name}-${vercel[0]!.app.name}-staging\`, with its
@@ -983,7 +1102,7 @@ function environmentSettings(ctx: Context, staging: string): string {
 	const secrets: string[] = [];
 	if (usesServer(ctx)) {
 		variables.push(
-			`\`DOMAIN\`: the address${serverFrontends(ctx).length > 0 && api ? ' of the site and the API' : ''}, without https://, like \`${staging}.${ctx.answers.name}.example.com\``,
+			`\`DOMAIN\`: the address${api && serverFrontends(ctx).some((app) => domainVariable(ctx, app) === 'DOMAIN') ? ' of the site and the API' : ''}, without https://, like \`${staging}.${ctx.answers.name}.example.com\``,
 		);
 		for (const app of serverFrontends(ctx)) {
 			const variable = domainVariable(ctx, app);
@@ -1006,7 +1125,7 @@ function environmentSettings(ctx: Context, staging: string): string {
 		secrets.push('`CLOUDFLARE_API_TOKEN`');
 	}
 	const edits = [
-		...deployedApps(ctx.answers).map((app) => `just secrets-edit ${app.name} ${staging}`),
+		...ctx.answers.apps.map((app) => `just secrets-edit ${app.name} ${staging}`),
 		...(passwordEnv(ctx).length > 0 ? [`just secrets-edit compose ${staging}`] : []),
 	];
 	return `

@@ -1,5 +1,5 @@
 import type { Context } from '../context.ts';
-import type { NextApp } from '../model.ts';
+import { deploys, frontendHost, type NextApp } from '../model.ts';
 import { toPascalCase } from '../naming.ts';
 import { node } from '../versions.ts';
 import { addE2e, hasExample, shadcnComponentsJson, sortKeys } from './frontend.ts';
@@ -63,7 +63,11 @@ function addApp(ctx: Context, app: NextApp): void {
 	project.addFile(...unitTest(dir, example));
 	project.addFile(`${dir}/vitest.config.ts`, vitestConfig);
 	// With sign-in, src/app/api/[...path]/route.ts forwards /api instead, adding the access token.
-	project.addFile(`${dir}/next.config.ts`, nextConfig(ctx.auth === 'none' ? apiUrl : ''));
+	const onServer = deploys(ctx.answers) && frontendHost(ctx.answers, app) === 'server';
+	project.addFile(
+		`${dir}/next.config.ts`,
+		nextConfig(ctx.auth === 'none' ? apiUrl : '', onServer),
+	);
 	project.addFile(`${dir}/.env.example`, envExample(ctx, apiUrl));
 	if (app.options.styling === 'tailwind') {
 		project.addFile(
@@ -340,10 +344,17 @@ export default defineConfig({
 });
 `;
 
-function nextConfig(apiUrl: string): string {
+function nextConfig(apiUrl: string, standalone: boolean): string {
 	// next dev would otherwise write its own AGENTS.md into this folder; the root AGENTS.md says the same.
 	const agentFiles = `	agentRules: false,
-	experimental: { agentUpgrade: false },`;
+	experimental: { agentUpgrade: false },${
+		standalone
+			? `
+	// The server image runs the standalone build (its Dockerfile sets NEXT_STANDALONE); next start, used
+	// locally and in tests, can't run it.
+	...(process.env['NEXT_STANDALONE'] ? { output: 'standalone' } : {}),`
+			: ''
+	}`;
 	if (!apiUrl) {
 		return `import type { NextConfig } from 'next';
 

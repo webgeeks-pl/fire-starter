@@ -22,7 +22,13 @@ import {
 	summary,
 } from './flow.ts';
 import { generate } from './generate.ts';
-import { type Answers, databaseLabels, packageManagerLabels } from './model.ts';
+import {
+	type Answers,
+	databaseLabels,
+	type FrontendApp,
+	frontendHostsFor,
+	packageManagerLabels,
+} from './model.ts';
 import { packageManager } from './package-manager.ts';
 import { validateProjectName } from './naming.ts';
 
@@ -260,6 +266,17 @@ function nonInteractiveAnswers(
 	}
 	if (databases.filter((db) => db !== 'redis').length > 1) {
 		throw new Error(`Choose one SQL database in ${file}; Redis can go with any of them.`);
+	}
+	for (const [appName, host] of Object.entries(fromFile.hosting?.frontends ?? {})) {
+		const app = (fromFile.apps ?? defaults.apps).find(
+			(candidate): candidate is FrontendApp =>
+				candidate.kind === 'frontend' && candidate.name === appName,
+		);
+		if (app && !frontendHostsFor(app).includes(host)) {
+			throw new Error(
+				`${appName} can't run on ${host} (${file}): choose ${frontendHostsFor(app).join(' or ')}.`,
+			);
+		}
 	}
 	return {
 		...defaults,

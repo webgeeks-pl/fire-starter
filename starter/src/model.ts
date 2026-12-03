@@ -164,13 +164,13 @@ export const defaultExtras: Extras = {
 	ai: true,
 };
 
-/** Next.js deploys differently (it runs on a server of its own) and isn't covered yet. */
-export function deployedApps(answers: Answers): App[] {
-	return answers.apps.filter((app) => app.framework !== 'next');
+export function deploys(answers: Answers): boolean {
+	return answers.extras.deploy && answers.apps.length > 0;
 }
 
-export function deploys(answers: Answers): boolean {
-	return answers.extras.deploy && deployedApps(answers).length > 0;
+/** Next.js runs a Node server, which Cloudflare runs only through an adapter the app would have to be built around. */
+export function frontendHostsFor(app: FrontendApp): FrontendHost[] {
+	return app.framework === 'next' ? ['server', 'vercel'] : ['server', 'vercel', 'cloudflare'];
 }
 
 export function frontendHost(answers: Answers, app: FrontendApp): FrontendHost {

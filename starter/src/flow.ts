@@ -19,9 +19,9 @@ import {
 	type SqlDatabase,
 	databaseHostingLabels,
 	databaseLabels,
-	deployedApps,
 	deploys,
 	frontendHost,
+	frontendHostsFor,
 	frontendHostLabels,
 	type Hosting,
 	sqlDatabaseOf,
@@ -502,7 +502,7 @@ function canBeManaged(answers: Answers): boolean {
 }
 
 function describeDeploy(answers: Answers): string {
-	const parts = deployedApps(answers).map((app) =>
+	const parts = answers.apps.map((app) =>
 		app.kind === 'backend'
 			? `${app.name} on your server`
 			: `${app.name} on ${frontendHostLabels[frontendHost(answers, app)]}`,
@@ -519,7 +519,7 @@ async function askHosting(answers: Answers, initial: Hosting): Promise<Hosting> 
 		return initial;
 	}
 	const frontends: Hosting['frontends'] = {};
-	for (const app of deployedApps(answers)) {
+	for (const app of answers.apps) {
 		if (app.kind !== 'frontend') {
 			continue;
 		}
@@ -532,12 +532,12 @@ async function askHosting(answers: Answers, initial: Hosting): Promise<Hosting> 
 						value: 'server' as const,
 						label: 'Your server',
 						hint: answers.apps.some((other) => other.kind === 'backend')
-							? 'next to the API, on the same domain'
+							? 'next to the API'
 							: 'through a GitHub runner on it',
 					},
 					{ value: 'vercel' as const, label: 'Vercel' },
 					{ value: 'cloudflare' as const, label: 'Cloudflare', hint: 'Workers' },
-				],
+				].filter((option) => frontendHostsFor(app).includes(option.value)),
 			}),
 		);
 	}
