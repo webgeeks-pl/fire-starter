@@ -477,7 +477,7 @@ export function summary(answers: Answers): string {
 		[
 			'GitHub',
 			answers.github.create && answers.github.owner
-				? `${answers.github.owner}/${answers.name} (private)${answers.github.collaborators.length > 0 ? `, inviting ${answers.github.collaborators.join(', ')}` : ''}`
+				? `${answers.github.owner}/${answers.name} (private)${invitees(answers).length > 0 ? `, inviting ${invitees(answers).join(', ')}` : ''}`
 				: 'Not now',
 		],
 		['Secrets', 'Dev secrets (a random database password) go to team-secrets'],
@@ -563,4 +563,10 @@ async function edit(env: FlowEnvironment, answers: Answers): Promise<void> {
 	if (!answers.apps.some((app) => app.kind === 'backend')) {
 		answers.databases = [];
 	}
+}
+
+/** The owner already has the repository, so it is never invited (the same rule as in execute.ts). */
+function invitees(answers: Answers): string[] {
+	const owner = answers.github.owner?.toLowerCase();
+	return answers.github.collaborators.filter((user) => user.toLowerCase() !== owner);
 }
