@@ -14,6 +14,10 @@ export function ai(ctx: Context): void {
 		apiTestsDir: backend ? ctx.csharp.testsDir(backend) : '',
 		webDir: web?.name ?? '',
 		contractPackage: `@${ctx.answers.name}/api-client`,
+		authRule:
+			ctx.auth === 'none'
+				? ''
+				: '\n- **Sign-in**: reads are public and writes need a signed-in user, like Products, unless asked otherwise. In tests,\n  `factory.CreateSignedInClient()` is signed in and `CreateClient()` is not; cover a 401 for one write. See `docs/auth.md`.',
 	};
 
 	project.copyTemplate(ctx.template('ai/common'), '.', vars);
@@ -145,7 +149,7 @@ ${layout.join('\n')}
 - Comments explain **why**, never what or how: the code shows that.
 - Documentation lives in \`docs/\` only. Keep it short and in plain English.
 - Never print, copy or commit secret values. Settings go through the \`add-setting\` skill.
-${generated.length > 0 ? `- Never edit generated files:\n${generated.map((line) => `  - ${line}`).join('\n')}\n` : ''}- Commit with the \`commit\` skill: the hooks reject anything else.
+${ctx.auth !== 'none' ? '- Never weaken sign-in to make something work: the API must check every write. See `docs/auth.md`.\n' : ''}${generated.length > 0 ? `- Never edit generated files:\n${generated.map((line) => `  - ${line}`).join('\n')}\n` : ''}- Commit with the \`commit\` skill: the hooks reject anything else.
 - Before saying a task is done, verify it with the \`verify-changes\` skill and report what you ran.
 `;
 }

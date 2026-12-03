@@ -28,7 +28,7 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime {
 	}
 
 	protected override void ConfigureWebHost(IWebHostBuilder builder) {
-		builder.UseEnvironment("Development");
+		builder.UseEnvironment("Development");<%= testAuth %>
 		// UseSetting, not ConfigureAppConfiguration: Program.cs reads the connection string before Build().
 		// The container's connection string points at master; the API's migrations create their own database.
 		var connectionString = new SqlConnectionStringBuilder(_db.GetConnectionString()) { InitialCatalog = "api_tests" };

@@ -30,7 +30,7 @@ and mirror it exactly. Below, `Order`/`Orders` stands for the new resource.
 - **Errors**: `Common/GlobalExceptionHandler.cs` turns `NotFoundException` into a 404. Don't catch exceptions in endpoints.
 - **The contract**: DTOs become the TypeScript types in `libs/api-client` on build. Nullability and defaults matter:
   `string?` becomes `string | null`, a parameter with `= null` becomes optional. `Common/ApiContract.cs` enforces the rules.
-- Add the table with the `ef-migration` skill.
+- Add the table with the `ef-migration` skill.<%= authRule %>
 
 ## Tests
 

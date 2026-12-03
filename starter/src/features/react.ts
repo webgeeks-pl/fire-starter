@@ -1,8 +1,16 @@
 import type { Context } from '../context.ts';
 import type { ReactApp } from '../model.ts';
 import { toPascalCase } from '../naming.ts';
+import { spaAuthConfig } from '../auth.ts';
 import { node } from '../versions.ts';
-import { addE2e, hasExample, shadcnComponentsJson, sortKeys } from './frontend.ts';
+import {
+	addE2e,
+	authConfigType,
+	authDependencies,
+	hasExample,
+	shadcnComponentsJson,
+	sortKeys,
+} from './frontend.ts';
 
 export function react(ctx: Context): void {
 	for (const app of ctx.frontends) {
@@ -17,11 +25,31 @@ function addApp(ctx: Context, app: ReactApp): void {
 	const dir = app.name;
 	const shadcn = app.options.uiLibrary === 'shadcn';
 	const example = hasExample(ctx);
+	const auth = ctx.auth !== 'none';
 	const vars = {
 		...ctx.vars,
 		appTitle: toPascalCase(ctx.answers.name),
 		contractPackage: `@${ctx.answers.name}/api-client`,
+		authConfigType: authConfigType(ctx),
+		authImport: auth ? "\nimport { accessToken } from './auth';" : '',
+		apiAuth: auth
+			? `
+
+// Sends the access token with every call; the client only ever talks to our API.
+api.use({
+	onRequest({ request }) {
+		const token = accessToken();
+		if (token) {
+			request.headers.set('Authorization', \`Bearer \${token}\`);
+		}
+		return request;
+	},
+});`
+			: '',
 	};
+	if (auth) {
+		project.copyTemplate(ctx.template(`react/auth-${ctx.auth}`), dir, vars);
+	}
 
 	project.copyTemplate(ctx.template('react/base'), dir, vars);
 	if (shadcn) {
@@ -40,7 +68,7 @@ function addApp(ctx: Context, app: ReactApp): void {
 		);
 	}
 
-	project.addFile(`${dir}/src/styles.css`, globalStyles(app));
+	project.addFile(`${dir}/src/styles.css`, globalStyles(app, auth));
 	project.addFile(`${dir}/src/main.tsx`, main(ctx));
 	project.addFile(`${dir}/src/app/app.tsx`, appComponent(ctx, app));
 	project.addFile(`${dir}/src/app/app.test.tsx`, appTest(ctx));
@@ -48,7 +76,10 @@ function addApp(ctx: Context, app: ReactApp): void {
 	project.mergeJson(`${dir}/package.json`, packageJson(ctx, app));
 
 	// Lists the keys config.json needs: geek warns when one is missing from secrets, and CI copies it as is.
-	project.mergeJson(`${dir}/public/config.example.json`, { environment: 'development' });
+	project.mergeJson(`${dir}/public/config.example.json`, {
+		environment: 'development',
+		...spaAuthConfig(ctx.answers),
+	});
 
 	if (ctx.answers.extras.tests) {
 		addE2e(ctx, app);
@@ -78,7 +109,7 @@ function addApp(ctx: Context, app: ReactApp): void {
 	}
 }
 
-export function globalStyles(app: { options: ReactApp['options'] }): string {
+export function globalStyles(app: { options: ReactApp['options'] }, auth = false): string {
 	if (app.options.uiLibrary === 'shadcn') {
 		return shadcnTheme;
 	}
@@ -110,18 +141,35 @@ body {
 	margin: 0 auto;
 	padding: 1.5rem;
 }
-`;
+${
+	auth
+		? `
+.account {
+	margin-left: auto;
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+}
+`
+		: ''
+}`;
 }
 
 function main(ctx: Context): string {
+	const auth = ctx.auth !== 'none';
+	const authImport = auth ? "\nimport { initAuth } from './app/auth';" : '';
+	// Config first: sign-in settings come from it. Auth before rendering, so a return from sign-in is handled first.
+	const authInit = auth ? '\nawait initAuth();' : '';
+	// The router starts as soon as app.tsx loads, so with sign-in it loads only once auth is ready.
+	const appImport = auth ? '' : "import { App } from './app/app';\n";
+	const appLoad = auth ? "\nconst { App } = await import('./app/app');" : '';
 	if (!ctx.contract) {
 		return `import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './app/app';
-import { loadConfig } from './app/config';
+${appImport}import { loadConfig } from './app/config';${authImport}
 import './styles.css';
 
-await loadConfig();
+await loadConfig();${authInit}${appLoad}
 
 createRoot(document.getElementById('root')!).render(
 	<StrictMode>
@@ -133,14 +181,13 @@ createRoot(document.getElementById('root')!).render(
 	return `import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './app/app';
-import { loadConfig } from './app/config';
+${appImport}import { loadConfig } from './app/config';${authImport}
 import './styles.css';
 
 // Caches API responses and refetches them when they go stale, so pages don't each manage loading state by hand.
 const queryClient = new QueryClient();
 
-await loadConfig();
+await loadConfig();${authInit}${appLoad}
 
 createRoot(document.getElementById('root')!).render(
 	<StrictMode>
@@ -160,12 +207,18 @@ function appComponent(ctx: Context, app: ReactApp): string {
 		? 'flex items-center gap-6 border-b border-neutral-200 px-6 py-4'
 		: 'header';
 	const mainClass = tailwind ? 'mx-auto max-w-4xl p-6' : 'main';
+	// Changing products needs a signed-in user; listing them doesn't.
+	const guard = ctx.auth !== 'none' ? 'loader: requireSignIn, ' : '';
+	const signInRoute =
+		ctx.auth === 'supabase'
+			? "\n\t\t\t{ path: 'sign-in', lazy: async () => ({ Component: (await import('./features/sign-in/sign-in-page')).SignInPage }) },"
+			: '';
 	const routes = example
 		? `			{ index: true, element: <Navigate to="/products" replace /> },
 			{ path: 'products', lazy: async () => ({ Component: (await import('./features/products/products-page')).ProductsPage }) },
-			{ path: 'products/new', lazy: productForm },
-			{ path: 'products/:id', lazy: productForm },`
-		: `			{ index: true, element: <HomePage /> },`;
+			{ path: 'products/new', ${guard}lazy: productForm },
+			{ path: 'products/:id', ${guard}lazy: productForm },${signInRoute}`
+		: `			{ index: true, element: <HomePage /> },${signInRoute}`;
 	const imports = example
 		? "import { createBrowserRouter, Link, Navigate, Outlet, RouterProvider } from 'react-router';\n"
 		: "import { createBrowserRouter, Link, Outlet, RouterProvider } from 'react-router';\nimport { HomePage } from './features/home/home-page';\n";
@@ -177,15 +230,16 @@ const productForm = async () => ({
 });
 `
 		: '';
-	return `${imports}
-function Layout() {
+	const account = accountMenu(ctx, tailwind);
+	return `${imports}${authImports(ctx)}
+function Layout() {${account.hook}
 	return (
 		<>
 			<header className="${headerClass}">
 				<Link to="/">
 					<strong>${title}</strong>
 				</Link>
-				<nav>${example ? '\n\t\t\t\t\t<Link to="/products">Products</Link>\n\t\t\t\t' : ''}</nav>
+				<nav>${example ? '\n\t\t\t\t\t<Link to="/products">Products</Link>\n\t\t\t\t' : ''}</nav>${account.markup}
 			</header>
 			<main className="${mainClass}">
 				<Outlet />
@@ -207,6 +261,44 @@ export function App() {
 	return <RouterProvider router={router} />;
 }
 `;
+}
+
+function authImports(ctx: Context): string {
+	if (ctx.auth === 'oidc') {
+		return "import { requireSignIn, signIn, signOut, useUser } from './auth';\n";
+	}
+	if (ctx.auth === 'supabase') {
+		return "import { requireSignIn, signOut, useUser } from './auth';\n";
+	}
+	return '';
+}
+
+function accountMenu(ctx: Context, tailwind: boolean): { hook: string; markup: string } {
+	if (ctx.auth === 'none') {
+		return { hook: '', markup: '' };
+	}
+	const signInControl =
+		ctx.auth === 'oidc'
+			? `<button type="button" onClick={() => void signIn()}>
+							Sign in
+						</button>`
+			: '<Link to="/sign-in">Sign in</Link>';
+	return {
+		hook: '\n\tconst user = useUser();',
+		markup: `
+				<div className="${tailwind ? 'ml-auto flex items-center gap-3' : 'account'}">
+					{user ? (
+						<>
+							<span>{user.name}</span>
+							<button type="button" onClick={() => void signOut()}>
+								Sign out
+							</button>
+						</>
+					) : (
+						${signInControl}
+					)}
+				</div>`,
+	};
 }
 
 function appTest(ctx: Context): string {
@@ -274,6 +366,7 @@ function packageJson(ctx: Context, app: ReactApp): Record<string, unknown> {
 		react: node.react,
 		'react-dom': node.react,
 		'react-router': node.reactRouter,
+		...authDependencies(ctx),
 	};
 	if (ctx.contract) {
 		dependencies[`@${ctx.answers.name}/api-client`] = 'workspace:*';

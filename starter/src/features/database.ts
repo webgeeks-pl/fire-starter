@@ -80,6 +80,43 @@ export function database(ctx: Context): void {
 		env.push('REDIS_PASSWORD=', 'REDIS_PORT=6379');
 	}
 
+	if (ctx.auth === 'oidc') {
+		services.push(`  keycloak:
+    image: ${images.keycloak}
+    # start-dev: plain http and an in-container database, fine for local sign-in and nothing else.
+    command: ["start-dev", "--import-realm"]
+    restart: unless-stopped
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: \${KEYCLOAK_ADMIN_PASSWORD:?Run just secrets-sync to create .env}
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "127.0.0.1:\${KEYCLOAK_PORT:-8080}:8080"
+    volumes:
+      # Imported on first start only; after changing it, run just db-reset.
+      - ./keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      # The image has no curl, so bash asks the management port directly.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s`);
+		env.push('KEYCLOAK_ADMIN_PASSWORD=', 'KEYCLOAK_PORT=8080');
+		project.addFile(
+			'keycloak/realm.json',
+			`${JSON.stringify(keycloakRealm(ctx), null, '\t')}\n`,
+		);
+		project.addRecipe({
+			group: 'db',
+			name: 'keycloak',
+			doc: 'Open the Keycloak admin console (user admin, password in .env)',
+			lines: [
+				'@echo "http://localhost:8080/admin  (user admin, password: KEYCLOAK_ADMIN_PASSWORD in .env)"',
+			],
+		});
+	}
+
 	project.addFile(
 		'compose.yaml',
 		`# Local development only. Production databases are set up separately.
@@ -146,4 +183,54 @@ ${env.join('\n')}
 		confirm: 'This deletes ALL local database data. Continue? [y/N]',
 		lines: ['docker compose down -v', 'docker compose up -d --wait'],
 	});
+}
+
+/** A dev-only realm: one client for the frontends, an audience for the API, and two users to sign in with. */
+function keycloakRealm(ctx: Context): Record<string, unknown> {
+	const name = ctx.answers.name;
+	const origins = ctx.frontends.map((app) => `http://localhost:${ctx.ports.get(app.name)}`);
+	const user = (username: string, first: string) => ({
+		username,
+		enabled: true,
+		email: `${username}@example.com`,
+		emailVerified: true,
+		firstName: first,
+		lastName: 'Dev',
+		credentials: [{ type: 'password', value: username, temporary: false }],
+	});
+	return {
+		realm: name,
+		enabled: true,
+		// Access tokens last 15 minutes; the frontends renew them with refresh tokens.
+		accessTokenLifespan: 900,
+		clients: [
+			{
+				clientId: `${name}-web`,
+				name: `${name} frontends`,
+				enabled: true,
+				publicClient: true,
+				standardFlowEnabled: true,
+				directAccessGrantsEnabled: false,
+				redirectUris: origins.map((origin) => `${origin}/*`),
+				webOrigins: origins,
+				attributes: {
+					'pkce.code.challenge.method': 'S256',
+					'post.logout.redirect.uris': origins.map((origin) => `${origin}/*`).join('##'),
+				},
+				protocolMappers: [
+					{
+						name: 'api audience',
+						protocol: 'openid-connect',
+						protocolMapper: 'oidc-audience-mapper',
+						config: {
+							'included.custom.audience': `${name}-api`,
+							'access.token.claim': 'true',
+							'id.token.claim': 'false',
+						},
+					},
+				],
+			},
+		],
+		users: [user('alice', 'Alice'), user('bob', 'Bob')],
+	};
 }

@@ -7,7 +7,7 @@ pnpm create @webgeeks-pl/starter my-app -y  # defaults: Angular + ASP.NET + Post
 
 It asks for a name, whether to start with an example or clean, then your apps one at a time. Two or more apps
 make a monorepo; there's no separate question for it. Each app shows its defaults on one line: take them, or
-choose **Customize** to change them. Then databases, extras, and GitHub. The summary at the end lets you edit any
+choose **Customize** to change them. Then databases, sign-in, extras, and GitHub. The summary at the end lets you edit any
 answer before anything is created.
 
 ## What it can make
@@ -18,9 +18,11 @@ answer before anything is created.
 | Website  | Astro, with content from Sveltia CMS, Pages CMS, Sanity or plain Markdown (Tailwind with or without daisyUI, or CSS) |
 | Backend  | ASP.NET (controllers or minimal APIs; Scalar or Swagger UI)                                                          |
 | Database | PostgreSQL, SQL Server or SQLite, plus Redis as a cache                                                              |
+| Sign-in  | OpenID Connect (with Keycloak in Docker locally) or Supabase, for Angular, React and Next.js with an API             |
 
 A frontend and a backend together get a typed API contract between them. The example is a small
 Products feature on both sides; it needs a backend with a database, so without one the apps start clean.
+With sign-in, anyone can see the products and signed-in users can change them.
 An Astro site gets its content from the CMS instead of the API, and its example is a small blog.
 
 ## What you need

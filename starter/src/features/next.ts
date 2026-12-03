@@ -25,6 +25,10 @@ function addApp(ctx: Context, app: NextApp): void {
 		appTitle: toPascalCase(ctx.answers.name),
 		contractPackage: `@${ctx.answers.name}/api-client`,
 		apiUrl,
+		// Route folders that copyTemplate can't spell: [...path] catches every /api path.
+		catchall: '[...path]',
+		oidcIssuer: `http://localhost:8080/realms/${ctx.answers.name}`,
+		oidcClientId: `${ctx.answers.name}-web`,
 	};
 
 	project.copyTemplate(ctx.template('next/base'), dir, vars);
@@ -48,13 +52,19 @@ function addApp(ctx: Context, app: NextApp): void {
 		);
 	}
 
-	project.addFile(`${dir}/src/app/globals.css`, globalStyles(app));
+	if (ctx.auth !== 'none') {
+		project.copyTemplate(ctx.template('next/auth-common'), dir, vars);
+		project.copyTemplate(ctx.template(`next/auth-${ctx.auth}`), dir, vars);
+		project.addFile(`${dir}/src/proxy.ts`, proxy(ctx));
+	}
+	project.addFile(`${dir}/src/app/globals.css`, globalStyles(app, ctx.auth !== 'none'));
 	project.addFile(`${dir}/src/app/layout.tsx`, layout(ctx, app));
 	project.addFile(`${dir}/src/app/page.tsx`, homePage(example));
 	project.addFile(...unitTest(dir, example));
 	project.addFile(`${dir}/vitest.config.ts`, vitestConfig);
-	project.addFile(`${dir}/next.config.ts`, nextConfig(apiUrl));
-	project.addFile(`${dir}/.env.example`, envExample(apiUrl));
+	// With sign-in, src/app/api/[...path]/route.ts forwards /api instead, adding the access token.
+	project.addFile(`${dir}/next.config.ts`, nextConfig(ctx.auth === 'none' ? apiUrl : ''));
+	project.addFile(`${dir}/.env.example`, envExample(ctx, apiUrl));
 	if (app.options.styling === 'tailwind') {
 		project.addFile(
 			`${dir}/postcss.config.mjs`,
@@ -101,14 +111,15 @@ function layout(ctx: Context, app: NextApp): string {
 	const nav = hasExample(ctx)
 		? '\n\t\t\t\t\t\t<Link href="/products">Products</Link>\n\t\t\t\t\t'
 		: '';
+	const account = accountMenu(ctx, tailwind);
 	return `import type { Metadata } from 'next';
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import type { ReactNode } from 'react';${account.imports}
 import './globals.css';
 
 export const metadata: Metadata = { title: '${title}' };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default ${account.lookup ? 'async ' : ''}function RootLayout({ children }: { children: ReactNode }) {${account.lookup}
 	return (
 		<html lang="en">
 			<body>
@@ -116,13 +127,139 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 					<Link href="/">
 						<strong>${title}</strong>
 					</Link>
-					<nav>${nav}</nav>
+					<nav>${nav}</nav>${account.markup}
 				</header>
 				<main className="${mainClass}">{children}</main>
 			</body>
 		</html>
 	);
 }
+`;
+}
+
+function accountMenu(
+	ctx: Context,
+	tailwind: boolean,
+): { imports: string; lookup: string; markup: string } {
+	if (ctx.auth === 'none') {
+		return { imports: '', lookup: '', markup: '' };
+	}
+	const imports =
+		ctx.auth === 'oidc'
+			? "\nimport { cookies } from 'next/headers';\nimport { openSession, sessionCookie } from '@/lib/session';"
+			: "\nimport { supabase, supabaseConnected } from '@/lib/supabase';";
+	const lookup =
+		ctx.auth === 'oidc'
+			? '\n\tconst name = (await openSession((await cookies()).get(sessionCookie)?.value))?.name;'
+			: `
+	const claims = supabaseConnected ? (await (await supabase()).auth.getClaims()).data?.claims : undefined;
+	const name = typeof claims?.email === 'string' ? claims.email : undefined;`;
+	// Plain links and forms: sign-in and sign-out are route handlers, not pages to prefetch.
+	const signInHref = ctx.auth === 'oidc' ? '/auth/sign-in' : '/sign-in';
+	return {
+		imports,
+		lookup,
+		markup: `
+					<div className="${tailwind ? 'ml-auto flex items-center gap-3' : 'account'}">
+						{name ? (
+							<>
+								<span>{name}</span>
+								<form action="/auth/sign-out" method="post">
+									<button type="submit">Sign out</button>
+								</form>
+							</>
+						) : (
+							<a href="${signInHref}">Sign in</a>
+						)}
+					</div>`,
+	};
+}
+
+function proxy(ctx: Context): string {
+	// Pages that change data; the API checks again, this only spares a form that can't be saved.
+	const signInFirst = hasExample(ctx) ? '[/^\\/products\\/(new|\\d+)$/]' : '[]';
+	const matcher =
+		"// Everything but build output and icons.\nexport const config = { matcher: ['/((?!_next/static|_next/image|icon.svg|favicon.ico).*)'] };";
+	if (ctx.auth === 'oidc') {
+		return `import { type NextRequest, NextResponse } from 'next/server';
+import { refreshSession } from '@/lib/oidc';
+import { openSession, sealSession, sessionCookie, sessionCookieOptions } from '@/lib/session';
+
+const signInFirst: RegExp[] = ${signInFirst};
+
+/** Renews access tokens shortly before they expire, and sends signed-out users to sign in before pages that need it. */
+export async function proxy(request: NextRequest) {
+	let session = await openSession(request.cookies.get(sessionCookie)?.value);
+	let renewed: string | null | undefined;
+	if (session && session.expiresAt < Date.now() + 60_000) {
+		session = await refreshSession(session);
+		renewed = session ? await sealSession(session) : null;
+		// So the page or /api call behind this request already sees the new token.
+		if (renewed) {
+			request.cookies.set(sessionCookie, renewed);
+		} else {
+			request.cookies.delete(sessionCookie);
+		}
+	}
+
+	const { pathname, search } = request.nextUrl;
+	const response =
+		!session && signInFirst.some((pattern) => pattern.test(pathname))
+			? NextResponse.redirect(
+					new URL(\`/auth/sign-in?\${new URLSearchParams({ returnTo: pathname + search }).toString()}\`, request.url),
+				)
+			: NextResponse.next({ request });
+	if (renewed) {
+		response.cookies.set(sessionCookie, renewed, sessionCookieOptions);
+	} else if (renewed === null) {
+		response.cookies.delete(sessionCookie);
+	}
+	return response;
+}
+
+${matcher}
+`;
+	}
+	return `import { createServerClient } from '@supabase/ssr';
+import { type NextRequest, NextResponse } from 'next/server';
+import { supabaseConnected, supabaseKey, supabaseUrl } from '@/lib/supabase';
+
+const signInFirst: RegExp[] = ${signInFirst};
+
+/** Keeps the Supabase session fresh, and sends signed-out users to sign in before pages that need it. */
+export async function proxy(request: NextRequest) {
+	let response = NextResponse.next({ request });
+	let signedIn = false;
+	if (supabaseConnected) {
+		const client = createServerClient(supabaseUrl, supabaseKey, {
+			cookies: {
+				getAll: () => request.cookies.getAll(),
+				setAll(list) {
+					for (const { name, value } of list) {
+						request.cookies.set(name, value);
+					}
+					response = NextResponse.next({ request });
+					for (const { name, value, options } of list) {
+						response.cookies.set(name, value, options);
+					}
+				},
+			},
+		});
+		// Checks the token's signature and refreshes it if needed; don't put code between this and createServerClient.
+		const { data } = await client.auth.getClaims();
+		signedIn = Boolean(data?.claims);
+	}
+
+	const { pathname, search } = request.nextUrl;
+	if (!signedIn && signInFirst.some((pattern) => pattern.test(pathname))) {
+		return NextResponse.redirect(
+			new URL(\`/sign-in?\${new URLSearchParams({ returnTo: pathname + search }).toString()}\`, request.url),
+		);
+	}
+	return response;
+}
+
+${matcher}
 `;
 }
 
@@ -228,10 +365,25 @@ export default config;
 `;
 }
 
-function envExample(apiUrl: string): string {
+function envExample(ctx: Context, apiUrl: string): string {
+	const auth = {
+		none: '',
+		oidc: `
+# The OpenID Connect provider: the Keycloak in compose.yaml locally (see docs/auth.md).
+OIDC_ISSUER=http://localhost:8080/realms/${ctx.answers.name}
+OIDC_CLIENT_ID=${ctx.answers.name}-web
+# Encrypts the session cookie. Random per environment; just secrets-sync fills it in.
+SESSION_SECRET=
+`,
+		supabase: `
+# From your Supabase project's API settings (see docs/auth.md). Empty means "not connected yet".
+SUPABASE_URL=
+SUPABASE_PUBLISHABLE_KEY=
+`,
+	}[ctx.auth];
 	return `# This app's settings. just secrets-sync writes them to .env.local from team-secrets.
 # Only names starting with NEXT_PUBLIC_ reach the browser; everything else stays on the server.
-${apiUrl ? `API_URL=${apiUrl}\n` : ''}`;
+${apiUrl ? `API_URL=${apiUrl}\n` : ''}${auth}`;
 }
 
 function packageJson(ctx: Context, app: NextApp): Record<string, unknown> {
@@ -277,6 +429,14 @@ function packageJson(ctx: Context, app: NextApp): Record<string, unknown> {
 		dependencies['radix-ui'] = node.radixUi;
 		dependencies['tailwind-merge'] = node.tailwindMerge;
 		devDependencies['tw-animate-css'] = node.twAnimateCss;
+	}
+	if (ctx.auth === 'oidc') {
+		dependencies['jose'] = node.jose;
+		dependencies['openid-client'] = node.openidClient;
+	}
+	if (ctx.auth === 'supabase') {
+		dependencies['@supabase/ssr'] = node.supabaseSsr;
+		dependencies['@supabase/supabase-js'] = node.supabaseJs;
 	}
 	if (ctx.answers.extras.tests) {
 		devDependencies['@playwright/test'] = node.playwright;

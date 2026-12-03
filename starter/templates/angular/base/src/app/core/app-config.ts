@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 
 /** The shape of /config.json. Add a field here whenever you add a key to .env.example. */
 export interface AppConfig {
-	environment: string;
+	environment: string;<%= authConfigType %>
 }
 
 /**

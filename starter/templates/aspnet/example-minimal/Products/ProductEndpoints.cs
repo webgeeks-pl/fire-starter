@@ -9,10 +9,10 @@ public static class ProductEndpoints {
 
 		group.MapGet("/", List);
 		group.MapGet("/{id:int}", Get).WithName("GetProduct").ProducesProblem(StatusCodes.Status404NotFound);
-		group.MapPost("/", Create);
-		group.MapPut("/{id:int}", Update).ProducesProblem(StatusCodes.Status404NotFound);
-		group.MapPatch("/{id:int}", Patch).ProducesProblem(StatusCodes.Status404NotFound);
-		group.MapDelete("/{id:int}", Delete).ProducesProblem(StatusCodes.Status404NotFound);
+		group.MapPost("/", Create)<%= writeAuth %>;
+		group.MapPut("/{id:int}", Update).ProducesProblem(StatusCodes.Status404NotFound)<%= writeAuth %>;
+		group.MapPatch("/{id:int}", Patch).ProducesProblem(StatusCodes.Status404NotFound)<%= writeAuth %>;
+		group.MapDelete("/{id:int}", Delete).ProducesProblem(StatusCodes.Status404NotFound)<%= writeAuth %>;
 	}
 
 	private static async Task<Ok<List<ProductResponse>>> List(IProductService products,

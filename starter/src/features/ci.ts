@@ -57,6 +57,10 @@ function e2eServices(ctx: Context): string {
 	if (ctx.sql === 'sqlite') {
 		env.push(`ConnectionStrings__Default: Data Source=${snake}.db`);
 	}
+	if (ctx.auth === 'oidc' && ctx.frontends.some((app) => app.framework === 'next')) {
+		// Encrypts the session cookie of a throwaway CI run; real environments get a random one from team-secrets.
+		env.push('SESSION_SECRET: ci-only-not-a-secret');
+	}
 	// No Redis in CI: without its connection string the API caches in memory, which is enough for the e2e tests.
 	const servicesYaml = services.length > 0 ? `\n    services:\n${services.join('\n')}` : '';
 	const envYaml =
@@ -64,6 +68,29 @@ function e2eServices(ctx: Context): string {
 			? `\n    env:\n      # Locally these come from User Secrets; CI has no secrets to sync, so they're set here.\n${env.map((line) => `      ${line}`).join('\n')}`
 			: '';
 	return servicesYaml + envYaml;
+}
+
+/** The local Keycloak for sign-in, from compose.yaml (CI service containers can't mount its realm file). */
+function startKeycloak(ctx: Context): string {
+	if (ctx.auth !== 'oidc') {
+		return '';
+	}
+	// Compose checks every required variable in the file, even for services it doesn't start.
+	const env = ['KEYCLOAK_ADMIN_PASSWORD: ci'];
+	if (ctx.sql === 'postgres') {
+		env.push('POSTGRES_PASSWORD: ci');
+	}
+	if (ctx.sql === 'sqlserver') {
+		env.push('MSSQL_SA_PASSWORD: Ci-password-1');
+	}
+	if (ctx.hasRedis) {
+		env.push('REDIS_PASSWORD: ci');
+	}
+	return `      - name: Start Keycloak
+        run: docker compose up -d --wait keycloak
+        env:
+${env.map((line) => `          ${line}`).join('\n')}
+`;
 }
 
 function setupSteps(ctx: Context, indent: string): string {
@@ -154,7 +181,7 @@ ${usesConfigJson(web) ? `      - run: cp ${web.name}/public/config.example.json 
         run: pnpm --filter ${web.name} exec playwright install --with-deps chromium
       - if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm --filter ${web.name} exec playwright install-deps chromium
-      - run: just test-e2e
+${startKeycloak(ctx)}      - run: just test-e2e
         env:
           CI: true
       - if: failure()

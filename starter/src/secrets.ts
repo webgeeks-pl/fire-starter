@@ -1,10 +1,26 @@
 import { randomBytes } from 'node:crypto';
+import { spaAuthConfig } from './auth.ts';
 import { type Answers, sqlDatabaseOf } from './model.ts';
 import { toSnakeCase } from './naming.ts';
 
 // Hex only: it survives every quoting context (connection strings, .env, YAML) without escaping.
 function randomPassword(): string {
 	return randomBytes(18).toString('hex');
+}
+
+// The rest of a Next.js app's settings have working local defaults in its .env.example.
+function nextSecrets(answers: Answers, hasBackend: boolean): Record<string, unknown> {
+	if (!hasBackend) {
+		return {};
+	}
+	if (answers.auth === 'oidc') {
+		return { SESSION_SECRET: randomPassword() };
+	}
+	if (answers.auth === 'supabase') {
+		// Filled in once the Supabase project exists (docs/auth.md).
+		return { SUPABASE_URL: '', SUPABASE_PUBLISHABLE_KEY: '' };
+	}
+	return {};
 }
 
 /** First dev secrets for a new project, per team-secrets target. Random, so no two projects share a password. */
@@ -42,22 +58,31 @@ export function seedSecrets(answers: Answers): Record<string, Record<string, unk
 		compose['REDIS_PASSWORD'] = password;
 		connectionStrings['Redis'] = `localhost:6379,password=${password}`;
 	}
+	const hasBackend = answers.apps.some((app) => app.kind === 'backend');
+	if (answers.auth === 'oidc' && hasBackend) {
+		compose['KEYCLOAK_ADMIN_PASSWORD'] = randomPassword();
+	}
 	if (Object.keys(compose).length > 0) {
 		seeds['compose'] = compose;
 	}
 
 	for (const app of answers.apps) {
 		if (app.kind === 'backend') {
-			seeds[app.name] =
-				Object.keys(connectionStrings).length > 0
+			seeds[app.name] = {
+				...(Object.keys(connectionStrings).length > 0
 					? { ConnectionStrings: connectionStrings }
-					: {};
+					: {}),
+				// Filled in once the Supabase project exists (docs/auth.md); until then the API turns sign-in away.
+				...(answers.auth === 'supabase' ? { Supabase: { Url: '' } } : {}),
+			};
 		} else {
 			// Next.js and Astro settings are environment variables; their .env.example holds the local defaults.
 			seeds[app.name] =
-				app.framework === 'next' || app.framework === 'astro'
+				app.framework === 'astro'
 					? {}
-					: { environment: 'development' };
+					: app.framework === 'next'
+						? nextSecrets(answers, hasBackend)
+						: { environment: 'development', ...spaAuthConfig(answers) };
 		}
 	}
 	return seeds;

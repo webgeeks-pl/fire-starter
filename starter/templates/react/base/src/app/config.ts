@@ -1,6 +1,6 @@
 /** The shape of /config.json. Add a field here whenever you add a key to config.example.json. */
 export interface AppConfig {
-	environment: string;
+	environment: string;<%= authConfigType %>
 }
 
 let config: AppConfig | undefined;

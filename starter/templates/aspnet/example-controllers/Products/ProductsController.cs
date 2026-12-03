@@ -18,7 +18,7 @@ public class ProductsController(IProductService products) : ControllerBase {
 		return await products.GetAsync(id, cancellationToken);
 	}
 
-	[HttpPost]
+	[HttpPost<%= authorize %>]
 	[ProducesResponseType<ProductResponse>(StatusCodes.Status201Created)]
 	[ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
 	public async Task<ActionResult<ProductResponse>> Create(CreateProductRequest request,
@@ -32,7 +32,7 @@ public class ProductsController(IProductService products) : ControllerBase {
 		return CreatedAtAction(nameof(Get), new { id = created.Id }, created);
 	}
 
-	[HttpPut("{id:int}")]
+	[HttpPut("{id:int}")<%= authorize %>]
 	[ProducesResponseType(StatusCodes.Status204NoContent)]
 	[ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
 	[ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -47,7 +47,7 @@ public class ProductsController(IProductService products) : ControllerBase {
 		return NoContent();
 	}
 
-	[HttpPatch("{id:int}")]
+	[HttpPatch("{id:int}")<%= authorize %>]
 	[ProducesResponseType(StatusCodes.Status204NoContent)]
 	[ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
 	[ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -62,7 +62,7 @@ public class ProductsController(IProductService products) : ControllerBase {
 		return NoContent();
 	}
 
-	[HttpDelete("{id:int}")]
+	[HttpDelete("{id:int}")<%= authorize %>]
 	[ProducesResponseType(StatusCodes.Status204NoContent)]
 	[ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
 	public async Task<ActionResult> Delete(int id, CancellationToken cancellationToken) {

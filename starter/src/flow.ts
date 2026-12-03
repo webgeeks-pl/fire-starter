@@ -7,6 +7,8 @@ import {
 	type App,
 	type AspnetApp,
 	type AstroApp,
+	type Auth,
+	authLabels,
 	type Content,
 	type Database,
 	defaultBranches,
@@ -394,6 +396,27 @@ async function askDatabases(apps: App[], initial: Database[]): Promise<Database[
 	return [...(sql === 'none' ? [] : [sql]), ...(redis ? (['redis'] as const) : [])];
 }
 
+async function askAuth(apps: App[], initial: Auth): Promise<Auth> {
+	if (!apps.some((app) => app.kind === 'backend')) {
+		return 'none';
+	}
+	return ask(
+		p.select<Auth>({
+			message: 'Sign-in',
+			initialValue: initial,
+			options: [
+				{ value: 'none', label: 'None' },
+				{
+					value: 'oidc',
+					label: 'OpenID Connect',
+					hint: 'Keycloak in Docker locally; Entra ID, Auth0, Zitadel… in production',
+				},
+				{ value: 'supabase', label: 'Supabase', hint: 'a hosted Supabase project' },
+			],
+		}),
+	);
+}
+
 const extraLabels: Record<keyof Extras, { label: string; hint: string }> = {
 	tests: { label: 'Tests', hint: 'API tests with a real database, unit tests, Playwright' },
 	hooks: {
@@ -495,6 +518,7 @@ export function summary(answers: Answers): string {
 				? answers.databases.map((db) => databaseLabels[db]).join(' + ')
 				: 'None',
 		],
+		['Sign-in', authLabels[answers.auth]],
 		['Extras', extras.length > 0 ? extras.join(', ') : 'None'],
 		['Branches', answers.branches.join(' → ')],
 		[
@@ -522,6 +546,7 @@ export async function runFlow(env: FlowEnvironment): Promise<Answers> {
 	answers.content = await askContent(answers.content);
 	answers.apps = await askApps();
 	answers.databases = await askDatabases(answers.apps, answers.databases);
+	answers.auth = await askAuth(answers.apps, answers.auth);
 	answers.extras = await askExtras(answers.extras);
 	answers.github = await askGitHub(env, answers.github);
 
@@ -561,6 +586,7 @@ async function edit(env: FlowEnvironment, answers: Answers): Promise<void> {
 				{ value: 'add', label: 'Add an app' },
 				...(answers.apps.length > 1 ? [{ value: 'remove', label: 'Remove an app' }] : []),
 				{ value: 'databases', label: 'Databases' },
+				{ value: 'auth', label: 'Sign-in' },
 				{ value: 'extras', label: 'Extras' },
 				{ value: 'github', label: 'GitHub' },
 			],
@@ -585,6 +611,8 @@ async function edit(env: FlowEnvironment, answers: Answers): Promise<void> {
 		answers.apps = answers.apps.filter((app) => app.name !== name);
 	} else if (section === 'databases') {
 		answers.databases = await askDatabases(answers.apps, answers.databases);
+	} else if (section === 'auth') {
+		answers.auth = await askAuth(answers.apps, answers.auth);
 	} else if (section === 'extras') {
 		answers.extras = await askExtras(answers.extras);
 	} else if (section === 'github') {

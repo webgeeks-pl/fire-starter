@@ -92,6 +92,38 @@ const variants: Record<string, Answers> = {
 		databases: [],
 		apps: [reactApp('css', 'none', 'next')],
 	}),
+	'angular with keycloak': answers({ auth: 'oidc' }),
+	'angular with supabase': answers({ auth: 'supabase', databases: ['sqlite'] }),
+	'react with keycloak, minimal API': answers({
+		auth: 'oidc',
+		apps: [
+			reactApp('css', 'none'),
+			{
+				kind: 'backend',
+				framework: 'aspnet',
+				name: 'api',
+				options: { apiStyle: 'minimal', apiUi: 'scalar' },
+			},
+		],
+	}),
+	'react with supabase': answers({
+		auth: 'supabase',
+		apps: [reactApp('tailwind', 'shadcn'), aspnetApp()],
+	}),
+	'next.js with keycloak': answers({
+		auth: 'oidc',
+		apps: [reactApp('tailwind', 'shadcn', 'next'), aspnetApp()],
+	}),
+	'next.js with supabase, clean': answers({
+		auth: 'supabase',
+		content: 'clean',
+		apps: [reactApp('css', 'none', 'next'), aspnetApp()],
+	}),
+	'sign-in without an API': answers({
+		auth: 'oidc',
+		databases: [],
+		apps: [reactApp('css', 'none')],
+	}),
 	'no extras': answers({
 		extras: { tests: false, hooks: false, ci: false, vscode: false, ai: false },
 	}),
@@ -263,6 +295,75 @@ describe('databases', () => {
 
 	it('gitignores SQLite files', () => {
 		expect(sqlite.get('.gitignore')).toContain('*.db');
+	});
+});
+
+describe('auth', () => {
+	const render = (name: string) => generate(variants[name]!).render();
+	const find = (files: Map<string, string>, suffix: string) =>
+		[...files.entries()].find(([path]) => path.endsWith(suffix))?.[1] ?? '';
+	const ngOidc = render('angular with keycloak');
+	const reactSupabase = render('react with supabase');
+	const reactMinimal = render('react with keycloak, minimal API');
+	const nextOidc = render('next.js with keycloak');
+	const nextSupabase = render('next.js with supabase, clean');
+	const none = render('full example');
+
+	it('only checks tokens when sign-in is on', () => {
+		expect(find(ngOidc, 'Program.cs')).toContain('AddJwtBearer');
+		expect(find(ngOidc, 'Program.cs')).toContain('app.UseAuthentication();');
+		expect(find(none, 'Program.cs')).not.toContain('AddJwtBearer');
+		expect(find(none, 'ProductsController.cs')).not.toContain('Authorize');
+	});
+
+	it('lets anyone read products but not change them', () => {
+		const controller = find(ngOidc, 'ProductsController.cs');
+		expect(controller).toContain('[HttpPost, Authorize]');
+		expect(controller).toMatch(/\[HttpGet\]/);
+		expect(find(reactMinimal, 'ProductEndpoints.cs')).toContain('.RequireAuthorization()');
+	});
+
+	it('runs Keycloak with the realm only for OpenID Connect', () => {
+		expect(ngOidc.get('compose.yaml')).toContain('keycloak:');
+		expect(JSON.parse(ngOidc.get('keycloak/realm.json')!).realm).toBe('demo-shop');
+		expect(reactSupabase.get('compose.yaml') ?? '').not.toContain('keycloak');
+		expect(reactSupabase.has('keycloak/realm.json')).toBe(false);
+	});
+
+	it('validates Supabase tokens against the project keys', () => {
+		expect(find(reactSupabase, 'Program.cs')).toContain('Supabase:Url');
+		expect(find(reactSupabase, 'SupabaseKeys.cs')).toContain('JsonWebKeySet');
+	});
+
+	it('signs in in the browser for single-page apps', () => {
+		expect(reactSupabase.get('web/package.json')).toContain('@supabase/supabase-js');
+		expect(reactSupabase.has('web/src/app/features/sign-in/sign-in-page.tsx')).toBe(true);
+		expect(reactSupabase.get('web/src/app/api-client.ts')).toContain('Authorization');
+		expect(JSON.parse(ngOidc.get('web/public/config.example.json')!).auth.clientId).toBe(
+			'demo-shop-web',
+		);
+	});
+
+	it('keeps tokens on the server in Next.js', () => {
+		expect(nextOidc.has('web/src/app/api/[...path]/route.ts')).toBe(true);
+		expect(nextOidc.get('web/next.config.ts')).not.toContain('rewrites');
+		expect(nextOidc.get('web/src/proxy.ts')).toContain('refreshSession');
+		expect(nextOidc.get('web/.env.example')).toContain('SESSION_SECRET=');
+		expect(nextSupabase.get('web/src/proxy.ts')).toContain('getClaims');
+		// No example in a clean project, so no pages to guard.
+		expect(nextSupabase.get('web/src/proxy.ts')).toContain('signInFirst: RegExp[] = []');
+	});
+
+	it('documents sign-in', () => {
+		expect(ngOidc.get('docs/auth.md')).toContain('alice');
+		expect(reactSupabase.get('docs/auth.md')).toContain('publishable');
+		expect(none.has('docs/auth.md')).toBe(false);
+	});
+
+	it('leaves sign-in out without an API to protect', () => {
+		const files = render('sign-in without an API');
+		expect(files.get('web/package.json')).not.toContain('oidc-client-ts');
+		expect(files.has('docs/auth.md')).toBe(false);
 	});
 });
 

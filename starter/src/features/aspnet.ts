@@ -103,6 +103,56 @@ function addSolutionFiles(ctx: Context): void {
 	}
 }
 
+function developmentSettings(ctx: Context): Record<string, unknown> {
+	const settings: Record<string, unknown> = {
+		Logging: { LogLevel: { Default: 'Information', 'Microsoft.AspNetCore': 'Warning' } },
+	};
+	if (ctx.auth === 'oidc') {
+		// The Keycloak in compose.yaml; production sets these to the real provider (see docs/auth.md).
+		settings['Auth'] = {
+			Authority: `http://localhost:8080/realms/${ctx.answers.name}`,
+			Audience: `${ctx.answers.name}-api`,
+		};
+	}
+	return settings;
+}
+
+function authServices(ctx: Context): string[] {
+	if (ctx.auth === 'oidc') {
+		return [
+			'',
+			'// Accepts access tokens from the identity provider in "Auth" (Keycloak locally; see docs/auth.md).',
+			'builder.Services.AddAuthentication().AddJwtBearer(options => {',
+			'	builder.Configuration.Bind("Auth", options);',
+			'	options.MapInboundClaims = false;',
+			'	// Keycloak runs on plain http locally; anywhere else the provider must use https.',
+			'	options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();',
+			'});',
+			'builder.Services.AddAuthorization();',
+		];
+	}
+	if (ctx.auth === 'supabase') {
+		return [
+			'',
+			'// Accepts access tokens from the Supabase project in "Supabase:Url" (see docs/auth.md).',
+			'var supabaseUrl = builder.Configuration["Supabase:Url"];',
+			'builder.Services.AddAuthentication().AddJwtBearer(options => {',
+			'	options.MapInboundClaims = false;',
+			'	if (string.IsNullOrEmpty(supabaseUrl)) {',
+			'		return;',
+			'	}',
+			'	var issuer = $"{supabaseUrl.TrimEnd(\'/\')}/auth/v1";',
+			'	options.TokenValidationParameters.ValidIssuer = issuer;',
+			'	options.TokenValidationParameters.ValidAudience = "authenticated";',
+			'	options.ConfigurationManager = new ConfigurationManager<OpenIdConnectConfiguration>(',
+			'		$"{issuer}/.well-known/jwks.json", new SupabaseKeys(), new HttpDocumentRetriever());',
+			'});',
+			'builder.Services.AddAuthorization();',
+		];
+	}
+	return [];
+}
+
 const providerPackage = {
 	postgres: packageRef('Npgsql.EntityFrameworkCore.PostgreSQL', dotnet.npgsqlEf),
 	sqlserver: packageRef('Microsoft.EntityFrameworkCore.SqlServer', dotnet.efCore),
@@ -119,6 +169,7 @@ function migrationExcludes(ctx: Context): string {
 }
 
 function appVars(ctx: Context, app: AspnetApp): Record<string, string> {
+	const auth = ctx.auth !== 'none';
 	const namespace = ctx.csharp.projectName(app);
 	return {
 		...ctx.vars,
@@ -126,6 +177,11 @@ function appVars(ctx: Context, app: AspnetApp): Record<string, string> {
 		testsNamespace: `${namespace}.Tests`,
 		apiPort: String(ctx.ports.get(app.name)),
 		dbImage: ctx.sql === 'sqlserver' ? images.sqlserver : images.postgres,
+		// Reading products stays open; changing them needs a signed-in user.
+		writeAuth: auth ? '.RequireAuthorization()' : '',
+		authorize: auth ? ', Authorize' : '',
+		testAuth: auth ? '\n\t\tbuilder.ConfigureTestServices(TestAuthentication.Add);' : '',
+		testClient: auth ? 'CreateSignedInClient' : 'CreateClient',
 	};
 }
 
@@ -136,6 +192,10 @@ function addApi(ctx: Context, app: AspnetApp): void {
 	const example = answers.content === 'example' && ctx.hasDatabase;
 
 	project.copyTemplate(ctx.template('aspnet/project'), dir, vars);
+	project.mergeJson(`${dir}/appsettings.Development.json`, developmentSettings(ctx));
+	if (ctx.auth === 'supabase') {
+		project.copyTemplate(ctx.template('aspnet/supabase'), dir, vars);
+	}
 	if (ctx.hasDatabase) {
 		project.addFile(`${dir}/AppDbContext.cs`, dbContext(vars['apiNamespace']!, example));
 	}
@@ -264,6 +324,9 @@ function csproj(ctx: Context, app: AspnetApp): string {
 	if (ctx.hasRedis) {
 		packages.push(packageRef('Microsoft.Extensions.Caching.StackExchangeRedis', dotnet.aspnet));
 	}
+	if (ctx.auth !== 'none') {
+		packages.push(packageRef('Microsoft.AspNetCore.Authentication.JwtBearer', dotnet.aspnet));
+	}
 	if (ctx.contract) {
 		packages.push(
 			packageRef('Microsoft.Extensions.ApiDescription.Server', dotnet.aspnet, true),
@@ -291,7 +354,7 @@ function csproj(ctx: Context, app: AspnetApp): string {
 	<PropertyGroup>
 		<UserSecretsId>${randomUUID()}</UserSecretsId>
 	</PropertyGroup>
-${contract}
+${contract}${ctx.auth !== 'none' ? '\n\t<ItemGroup>\n\t\t<Using Include="Microsoft.AspNetCore.Authorization" />\n\t</ItemGroup>\n' : ''}
 	<ItemGroup>
 ${packages.join('\n')}
 	</ItemGroup>
@@ -315,11 +378,15 @@ function program(ctx: Context, app: AspnetApp, example: boolean): string {
 		db && `using ${ns};`,
 		`using ${ns}.Common;`,
 		example && `using ${ns}.Products;`,
+		ctx.auth === 'supabase' && 'using Microsoft.IdentityModel.Protocols;',
+		ctx.auth === 'supabase' && 'using Microsoft.IdentityModel.Protocols.OpenIdConnect;',
 		scalar && 'using Scalar.AspNetCore;',
-	].filter(Boolean);
+	]
+		.filter((line): line is string => Boolean(line))
+		.sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
 
 	const lines: string[] = [
-		...(usings as string[]),
+		...usings,
 		'',
 		'var builder = WebApplication.CreateBuilder(args);',
 		'',
@@ -354,6 +421,7 @@ function program(ctx: Context, app: AspnetApp, example: boolean): string {
 		);
 	}
 
+	lines.push(...authServices(ctx));
 	lines.push(
 		'',
 		'builder.Services.AddExceptionHandler<GlobalExceptionHandler>();',
@@ -409,6 +477,9 @@ function program(ctx: Context, app: AspnetApp, example: boolean): string {
 	);
 	lines.push('}', '');
 
+	if (ctx.auth !== 'none') {
+		lines.push('app.UseAuthentication();', 'app.UseAuthorization();', '');
+	}
 	if (controllers) {
 		lines.push('app.MapControllers();');
 	} else if (example) {
@@ -439,6 +510,12 @@ function addTests(ctx: Context, app: AspnetApp): void {
 	);
 	if (ctx.answers.content === 'example' && ctx.hasDatabase) {
 		project.copyTemplate(ctx.template('aspnet/tests-example'), dir, vars);
+	}
+	if (ctx.auth !== 'none') {
+		project.copyTemplate(ctx.template('aspnet/tests-auth'), dir, vars);
+		if (ctx.answers.content === 'example' && ctx.hasDatabase) {
+			project.copyTemplate(ctx.template('aspnet/tests-auth-example'), dir, vars);
+		}
 	}
 
 	const packages = [
@@ -473,7 +550,7 @@ ${packages.join('\n')}
 	</ItemGroup>
 
 	<ItemGroup>
-		<Using Include="Xunit" />
+		<Using Include="Xunit" />${ctx.auth !== 'none' ? '\n\t\t<Using Include="Microsoft.AspNetCore.TestHost" />' : ''}
 	</ItemGroup>
 
 	<ItemGroup>

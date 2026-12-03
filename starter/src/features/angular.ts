@@ -1,7 +1,8 @@
 import type { Context } from '../context.ts';
 import type { AngularApp } from '../model.ts';
 import { toPascalCase } from '../naming.ts';
-import { addE2e, hasExample, sortKeys } from './frontend.ts';
+import { addE2e, authConfigType, authDependencies, hasExample, sortKeys } from './frontend.ts';
+import { spaAuthConfig } from '../auth.ts';
 import { node } from '../versions.ts';
 
 export function angular(ctx: Context): void {
@@ -20,6 +21,7 @@ function addApp(ctx: Context, app: AngularApp): void {
 		...ctx.vars,
 		appTitle: toPascalCase(ctx.answers.name),
 		contractPackage: `@${ctx.answers.name}/api-client`,
+		authConfigType: authConfigType(ctx),
 	};
 
 	project.copyTemplate(ctx.template('angular/base'), dir, vars);
@@ -29,6 +31,10 @@ function addApp(ctx: Context, app: AngularApp): void {
 	if (hasExample(ctx)) {
 		project.copyTemplate(ctx.template('angular/example'), dir, vars);
 	}
+	if (ctx.auth !== 'none') {
+		project.copyTemplate(ctx.template(`angular/auth-${ctx.auth}`), dir, vars);
+	}
+	project.addFile(`${dir}/src/app/app.config.ts`, appConfig(ctx));
 
 	project.addFile(`${dir}/src/styles.${styleExt}`, globalStyles(app));
 	if (app.options.styling === 'tailwind') {
@@ -50,7 +56,10 @@ function addApp(ctx: Context, app: AngularApp): void {
 	}
 
 	// Lists the keys config.json needs: geek warns when one is missing from secrets, and CI copies it as is.
-	project.mergeJson(`${dir}/public/config.example.json`, { environment: 'development' });
+	project.mergeJson(`${dir}/public/config.example.json`, {
+		environment: 'development',
+		...spaAuthConfig(ctx.answers),
+	});
 
 	if (ctx.answers.extras.tests) {
 		addE2e(ctx, app);
@@ -109,10 +118,22 @@ function appComponent(ctx: Context, app: AngularApp): string {
 		: `
 	styles: \`
 		.header { display: flex; align-items: center; gap: 1.5rem; padding: 1rem 1.5rem; border-bottom: 1px solid #e5e5e5; }
-		.main { max-width: 56rem; margin: 0 auto; padding: 1.5rem; }
+		.main { max-width: 56rem; margin: 0 auto; padding: 1.5rem; }${ctx.auth !== 'none' ? '\n\t\t.account { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; }' : ''}
 	\`,`;
-	return `import { Component } from '@angular/core';
-import { RouterLink, RouterOutlet } from '@angular/router';
+	const auth = ctx.auth !== 'none';
+	const account = auth
+		? `
+			<div class="${tailwind ? 'ml-auto flex items-center gap-3' : 'account'}">
+				@if (auth.user(); as user) {
+					<span>{{ user.name }}</span>
+					<button type="button" (click)="auth.signOut()">Sign out</button>
+				} @else {
+					<button type="button" (click)="auth.signIn()">Sign in</button>
+				}
+			</div>`
+		: '';
+	return `import { Component${auth ? ', inject' : ''} } from '@angular/core';
+import { RouterLink, RouterOutlet } from '@angular/router';${auth ? "\nimport { AuthService } from './core/auth';" : ''}
 
 @Component({
 	selector: 'app-root',
@@ -121,20 +142,30 @@ import { RouterLink, RouterOutlet } from '@angular/router';
 		<header class="${headerClass}">
 			<a routerLink="/"><strong>${title}</strong></a>
 			<nav>${nav}
-			</nav>
+			</nav>${account}
 		</header>
 		<main class="${mainClass}">
 			<router-outlet />
 		</main>
 	\`,${styles}
 })
-export class App {}
+export class App {${auth ? '\n\tprotected readonly auth = inject(AuthService);\n' : ''}}
 `;
 }
 
 function routes(ctx: Context): string {
+	// Changing products needs a signed-in user; listing them doesn't.
+	const guard = ctx.auth !== 'none' ? '\n\t\tcanActivate: [signedIn],' : '';
+	const signInRoute =
+		ctx.auth === 'supabase'
+			? `
+	{
+		path: 'sign-in',
+		loadComponent: () => import('./features/sign-in/sign-in').then((m) => m.SignIn),
+	},`
+			: '';
 	if (hasExample(ctx)) {
-		return `import type { Routes } from '@angular/router';
+		return `import type { Routes } from '@angular/router';${ctx.auth !== 'none' ? "\nimport { signedIn } from './core/auth';" : ''}
 
 export const routes: Routes = [
 	{ path: '', pathMatch: 'full', redirectTo: 'products' },
@@ -144,20 +175,55 @@ export const routes: Routes = [
 	},
 	{
 		path: 'products/new',
-		loadComponent: () => import('./features/products/product-form').then((m) => m.ProductForm),
+		loadComponent: () => import('./features/products/product-form').then((m) => m.ProductForm),${guard}
 	},
 	{
 		path: 'products/:id',
-		loadComponent: () => import('./features/products/product-form').then((m) => m.ProductForm),
-	},
+		loadComponent: () => import('./features/products/product-form').then((m) => m.ProductForm),${guard}
+	},${signInRoute}
 ];
 `;
 	}
 	return `import type { Routes } from '@angular/router';
 
 export const routes: Routes = [
-	{ path: '', loadComponent: () => import('./features/home/home').then((m) => m.Home) },
+	{ path: '', loadComponent: () => import('./features/home/home').then((m) => m.Home) },${signInRoute}
 ];
+`;
+}
+
+function appConfig(ctx: Context): string {
+	const auth = ctx.auth !== 'none';
+	const initializer = auth
+		? `
+		// Config first: sign-in settings come from it. Auth before the router starts, so a return from sign-in
+		// is handled before any page loads.
+		provideAppInitializer(async () => {
+			// inject() only works before the first await.
+			const config = inject(AppConfigService);
+			const auth = inject(AuthService);
+			await config.load();
+			await auth.init();
+		}),`
+		: '\n\t\tprovideAppInitializer(() => inject(AppConfigService).load()),';
+	return `import {
+	type ApplicationConfig,
+	inject,
+	provideAppInitializer,
+	provideBrowserGlobalErrorListeners,
+} from '@angular/core';
+import { provideHttpClient, withFetch${auth ? ', withInterceptors' : ''} } from '@angular/common/http';
+import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { routes } from './app.routes';
+import { AppConfigService } from './core/app-config';${auth ? "\nimport { authInterceptor, AuthService } from './core/auth';" : ''}
+
+export const appConfig: ApplicationConfig = {
+	providers: [${initializer}
+		provideBrowserGlobalErrorListeners(),
+		provideHttpClient(withFetch()${auth ? ', withInterceptors([authInterceptor])' : ''}),
+		provideRouter(routes, withComponentInputBinding()),
+	],
+};
 `;
 }
 
@@ -209,6 +275,7 @@ function packageJson(ctx: Context, app: AngularApp): Record<string, unknown> {
 		'@angular/platform-browser': node.angular,
 		'@angular/router': node.angular,
 		rxjs: node.rxjs,
+		...authDependencies(ctx),
 		tslib: node.tslib,
 	};
 	if (ctx.contract) {

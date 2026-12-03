@@ -83,6 +83,15 @@ export function sqlDatabaseOf(databases: readonly Database[]): SqlDatabase | und
 	return sqlDatabases.find((db) => databases.includes(db));
 }
 
+// OIDC develops against Keycloak in Docker and runs against any provider; Supabase uses a hosted project.
+export type Auth = 'none' | 'oidc' | 'supabase';
+
+export const authLabels: Record<Auth, string> = {
+	none: 'None',
+	oidc: 'OpenID Connect (Keycloak locally)',
+	supabase: 'Supabase',
+};
+
 export type Extras = {
 	tests: boolean;
 	hooks: boolean;
@@ -96,7 +105,7 @@ export type Answers = {
 	content: Content;
 	apps: App[];
 	databases: Database[];
-	auth: 'none';
+	auth: Auth;
 	extras: Extras;
 	packageManager: 'pnpm';
 	branches: string[];

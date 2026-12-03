@@ -25,6 +25,7 @@ export type Context = {
 	hasDatabase: boolean;
 	sql: SqlDatabase | undefined;
 	hasRedis: boolean;
+	auth: Answers['auth'];
 	/** Whether anything runs in Docker for local development (SQLite is a file, so it doesn't). */
 	hasCompose: boolean;
 	contract: boolean;
@@ -68,7 +69,12 @@ export function createContext(answers: Answers): Context {
 		hasDatabase: sql !== undefined,
 		sql,
 		hasRedis,
-		hasCompose: hasRedis || sql === 'postgres' || sql === 'sqlserver',
+		auth: hasCsharp ? answers.auth : 'none',
+		hasCompose:
+			hasRedis ||
+			sql === 'postgres' ||
+			sql === 'sqlserver' ||
+			(hasCsharp && answers.auth === 'oidc'),
 		// Astro sites get content from a CMS, not the API, so they alone don't need the contract.
 		contract: hasCsharp && frontends.some((app) => app.framework !== 'astro'),
 		ports,

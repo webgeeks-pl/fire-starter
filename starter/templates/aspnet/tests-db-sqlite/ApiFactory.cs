@@ -21,7 +21,7 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime {
 	}
 
 	protected override void ConfigureWebHost(IWebHostBuilder builder) {
-		builder.UseEnvironment("Development");
+		builder.UseEnvironment("Development");<%= testAuth %>
 		// UseSetting, not ConfigureAppConfiguration: Program.cs reads the connection string before Build().
 		builder.UseSetting("ConnectionStrings:Default", $"Data Source={_file}");
 	}

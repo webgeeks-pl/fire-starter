@@ -1,5 +1,5 @@
 import createClient, { type Middleware } from 'openapi-fetch';
-import type { paths } from '<%= contractPackage %>';
+import type { paths } from '<%= contractPackage %>';<%= authImport %>
 
 /** A response the API rejected. `problem` is its ProblemDetails body, with `errors` for validation failures. */
 export class ApiError extends Error {
@@ -32,4 +32,4 @@ const throwOnError: Middleware = {
  * changed DTO fails the build instead of failing at runtime.
  */
 export const api = createClient<paths>();
-api.use(throwOnError);
+api.use(throwOnError);<%= apiAuth %>

@@ -1,4 +1,5 @@
 import type { Context } from '../context.ts';
+import { hasExample } from './frontend.ts';
 import { type AstroApp, databaseLabels, type NextApp, type ReactApp } from '../model.ts';
 
 type Doc = { file: string; title: string; summary: string; body: string };
@@ -12,6 +13,7 @@ export function docs(ctx: Context): void {
 		ctx.frontends.length > 0 && web(ctx),
 		ctx.contract && contract(ctx),
 		(ctx.hasDatabase || ctx.hasRedis) && database(ctx),
+		ctx.auth !== 'none' && auth(ctx),
 		ctx.answers.extras.tests && testing(ctx),
 		gitWorkflow(ctx),
 		ctx.answers.extras.ci && ci(ctx),
@@ -586,6 +588,152 @@ instead, so nothing needs Redis to run.`);
 		body: `
 ${sections.join('\n\n')}
 ${ctx.hasDatabase ? migrations : ''}`,
+	};
+}
+
+function auth(ctx: Context): Doc {
+	const name = ctx.answers.name;
+	const spas = ctx.frontends.filter(
+		(app) => app.framework === 'angular' || app.framework === 'react',
+	);
+	const nexts = ctx.frontends.filter((app) => app.framework === 'next');
+	const api = ctx.backends.map((app) => `\`${app.name}\``).join(', ');
+	const example = hasExample(ctx);
+
+	const browser: string[] = [];
+	if (spas.length > 0) {
+		browser.push(
+			`- ${spas.map((app) => `\`${app.name}\``).join(', ')}: the browser signs in ${
+				ctx.auth === 'oidc'
+					? 'with [oidc-client-ts](https://github.com/authts/oidc-client-ts) (code flow with PKCE)'
+					: 'with [supabase-js](https://supabase.com/docs/reference/javascript)'
+			} and sends the access token with each API call. The code is in \`src/app/${spas.some((app) => app.framework === 'angular') ? 'core/' : ''}auth.ts\`.`,
+		);
+	}
+	if (nexts.length > 0) {
+		browser.push(
+			`- ${nexts.map((app) => `\`${app.name}\``).join(', ')}: the Next.js server signs in ${
+				ctx.auth === 'oidc'
+					? 'with [openid-client](https://github.com/panva/openid-client) and keeps the tokens in an encrypted, httpOnly cookie'
+					: 'with [@supabase/ssr](https://supabase.com/docs/guides/auth/server-side/nextjs), with the session in cookies'
+			}. Scripts in the page never see a token: browser calls to \`/api\` go through \`src/app/api/[...path]/route.ts\`, which adds it. \`src/proxy.ts\` refreshes tokens before they expire.`,
+		);
+	}
+
+	const protect = `## Protecting an endpoint
+
+The API checks every token itself, whatever the frontend did. ${
+		example
+			? 'In the example, anyone can list products; adding, changing and deleting them needs a signed-in user. '
+			: ''
+	}Mark an endpoint with ${
+		ctx.backends.some((app) => app.options.apiStyle === 'controllers')
+			? '`[Authorize]` (controllers)'
+			: '`.RequireAuthorization()`'
+	} to require one. Read the user from \`User\`: \`User.FindFirstValue("sub")\` is their stable ID.
+
+API tests sign in without a provider: \`factory.CreateSignedInClient()\` gives a client the API treats as signed in,
+and \`CreateClient()\` one that isn't. See \`TestAuthentication.cs\` in the tests project.`;
+
+	if (ctx.auth === 'oidc') {
+		const config: string[] = [];
+		if (ctx.hasCsharp) {
+			config.push(
+				`- ${api}: \`Auth:Authority\` (the issuer URL) and \`Auth:Audience\` (what the provider puts in \`aud\`).`,
+			);
+		}
+		for (const app of spas) {
+			config.push(
+				`- \`${app.name}\`: \`auth.authority\` and \`auth.clientId\` in \`config.json\`.`,
+			);
+		}
+		for (const app of nexts) {
+			config.push(
+				`- \`${app.name}\`: \`OIDC_ISSUER\`, \`OIDC_CLIENT_ID\` and a random \`SESSION_SECRET\` (\`openssl rand -hex 32\`).`,
+			);
+		}
+		return {
+			file: 'auth.md',
+			title: 'Sign-in',
+			summary: 'who can do what, Keycloak locally, and a real provider in production',
+			body: `
+Users sign in with [OpenID Connect](https://openid.net/developers/how-connect-works/), the standard that Keycloak,
+Microsoft Entra ID, Auth0, Okta, Google and most others speak. The app never sees a password: the provider checks
+it and hands out a short-lived access token, which the API checks on every call.
+
+${browser.join('\n')}
+
+## Locally: Keycloak
+
+\`just dev\` starts [Keycloak](https://www.keycloak.org) in Docker with the \`${name}\` realm from
+\`keycloak/realm.json\`. Sign in as **alice** / **alice** or **bob** / **bob**.
+
+\`just keycloak\` opens its admin console: the user is \`admin\`, the password is \`KEYCLOAK_ADMIN_PASSWORD\` in
+\`.env\`. Changes made there last until Keycloak's container is recreated (\`just db-down\` and up again). To keep a
+change for the whole team, put it in \`realm.json\`: export the realm from the console (Realm settings, Action,
+Partial export) or edit the file, then restart Keycloak.
+
+${protect}
+
+## In production
+
+Use any OpenID Connect provider: a hosted Keycloak, or one your organisation already has. Create two things there:
+
+1. A public client for the frontend, with PKCE, its sign-in redirect URL${spas.length > 0 || nexts.length > 0 ? ` (\`https://your-site/auth/callback\`)` : ''} and its site as the
+   sign-out redirect.
+2. An audience for the API, so tokens meant for it say so in \`aud\` (in Keycloak, an audience mapper on the client,
+   as in \`realm.json\`).
+
+Then point each app at it, in that environment's [secrets](secrets.md):
+
+${config.join('\n')}
+`,
+		};
+	}
+
+	const config: string[] = [];
+	if (ctx.hasCsharp) {
+		config.push(`- ${api}: \`Supabase:Url\`.`);
+	}
+	for (const app of spas) {
+		config.push(
+			`- \`${app.name}\`: \`supabase.url\` and \`supabase.publishableKey\` in \`config.json\`.`,
+		);
+	}
+	for (const app of nexts) {
+		config.push(`- \`${app.name}\`: \`SUPABASE_URL\` and \`SUPABASE_PUBLISHABLE_KEY\`.`);
+	}
+	return {
+		file: 'auth.md',
+		title: 'Sign-in',
+		summary: 'who can do what, and connecting the Supabase project',
+		body: `
+Users sign in with [Supabase Auth](https://supabase.com/docs/guides/auth): Supabase stores the accounts and checks
+passwords, and hands out a short-lived access token that the API checks on every call, against the project's
+public keys.
+
+${browser.join('\n')}
+
+## Connecting the Supabase project
+
+Until it's connected, everything works signed out, and trying to sign in says so.
+
+1. Create a project at [supabase.com](https://supabase.com/dashboard) (free for small projects). One per
+   environment keeps test users out of production.
+2. In **Project Settings, API Keys**, copy the project URL and the **publishable** key. Both are safe in a browser;
+   never use the secret key in a frontend.
+3. Put them in the [secrets](secrets.md) with \`just secrets-edit <app>\`:
+
+${config.join('\n')}
+
+4. \`just secrets-sync\`, then restart \`just dev\`.
+5. Add a user in **Authentication, Users**, and sign in as them.
+
+The project must sign tokens with an asymmetric key (the default for new projects; see **Authentication, JWT Keys**),
+because the API checks them against the public keys at \`/auth/v1/.well-known/jwks.json\`.
+
+${protect}
+`,
 	};
 }
 

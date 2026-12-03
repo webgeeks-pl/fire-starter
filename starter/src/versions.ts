@@ -63,6 +63,12 @@ export const node = {
 	next: '^16.5.0',
 	nextEslint: '^16.5.0',
 	nodeTypes: '^24.0.0',
+	oidcClientTs: '^3.5.0',
+	reactOidcContext: '^3.3.1',
+	supabaseJs: '^2.120.0',
+	supabaseSsr: '^0.12.7',
+	openidClient: '^6.9.1',
+	jose: '^6.2.19',
 	astro: '^7.4.14',
 	astroCheck: '^0.9.12',
 	astroReact: '^7.1.9',
@@ -83,6 +89,7 @@ export const images = {
 	postgres: 'postgres:18',
 	sqlserver: 'mcr.microsoft.com/mssql/server:2025-latest',
 	redis: 'redis:8',
+	keycloak: 'quay.io/keycloak/keycloak:26.8.2',
 } as const;
 
 // Where ./geek downloads its binary from. Public on purpose: every generated repository fetches it.

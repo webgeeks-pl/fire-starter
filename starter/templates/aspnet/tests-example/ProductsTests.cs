@@ -7,7 +7,7 @@ namespace <%= testsNamespace %>;
 
 [Collection(ApiCollection.Name)]
 public class ProductsTests(ApiFactory factory) {
-	private readonly HttpClient _client = factory.CreateClient();
+	private readonly HttpClient _client = factory.<%= testClient %>();
 	private static CancellationToken Token => TestContext.Current.CancellationToken;
 
 	private async Task<ProductResponse> CreateAsync(string name = "Widget", decimal price = 5m) {
