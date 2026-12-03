@@ -134,6 +134,13 @@ const variants: Record<string, Answers> = {
 		auth: 'oidc',
 		apps: [reactApp('tailwind', 'none', 'next'), aspnetApp()],
 	}),
+	'react and next.js together, both with shadcn/ui': answers({
+		apps: [
+			reactApp('tailwind', 'shadcn'),
+			{ ...reactApp('tailwind', 'shadcn', 'next'), name: 'site' },
+			aspnetApp(),
+		],
+	}),
 	'no extras': answers({
 		extras: { tests: false, hooks: false, ci: false, vscode: false, ai: false },
 	}),
@@ -428,6 +435,21 @@ describe('package managers', () => {
 		expect(npm.get('justfile')).toContain('npm run build -w web');
 		expect(bun.get('.github/workflows/ci.yml')).toContain('oven-sh/setup-bun');
 		expect(yarn.get('web/angular.json')).toContain('"packageManager": "yarn"');
+	});
+});
+
+describe('several frontends', () => {
+	const files = generate(variants['react and next.js together, both with shadcn/ui']!).render();
+
+	it("runs every app's end-to-end tests from one recipe", () => {
+		const recipe = files.get('justfile')!.split('\ntest-e2e:')[1]!.split('\n\n')[0]!;
+		expect(recipe).toContain('--filter web e2e');
+		expect(recipe).toContain('--filter site e2e');
+	});
+
+	it('gives each app its own tool recipes', () => {
+		expect(files.get('justfile')).toMatch(/^shadcn \*args:/m);
+		expect(files.get('justfile')).toMatch(/^shadcn-site \*args:/m);
 	});
 });
 

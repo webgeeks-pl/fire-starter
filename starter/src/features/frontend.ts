@@ -165,7 +165,7 @@ ${servers.join('\n')}
 
 	const spec = options.spec ?? e2eSpec(ctx);
 	project.addFile(`${app.name}/e2e/app.spec.ts`, spec);
-	project.addRecipe({
+	project.extendRecipe({
 		group: 'check',
 		name: 'test-e2e',
 		doc: 'Run the Playwright end-to-end tests (starts what it needs)',

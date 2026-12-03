@@ -67,7 +67,30 @@ export class Project {
 	}
 
 	addRecipe(recipe: Recipe): void {
+		if (this.hasRecipe(recipe.name)) {
+			// just refuses a justfile that defines a recipe twice.
+			throw new Error(`Two features define the recipe ${recipe.name}`);
+		}
 		this.recipes.push(recipe);
+	}
+
+	/** The plain name for the first app, then e.g. shadcn-admin: apps of one kind each get their own. */
+	recipeNameFor(name: string, app: string): string {
+		return this.hasRecipe(name) ? `${name}-${app}` : name;
+	}
+
+	hasRecipe(name: string): boolean {
+		return this.recipes.some((recipe) => recipe.name === name);
+	}
+
+	/** Adds lines to a recipe, or creates it: for commands that cover every app, like test-e2e. */
+	extendRecipe(recipe: Recipe): void {
+		const existing = this.recipes.find((candidate) => candidate.name === recipe.name);
+		if (existing) {
+			existing.lines.push(...recipe.lines);
+		} else {
+			this.recipes.push(recipe);
+		}
 	}
 
 	addCommand(command: Command): void {

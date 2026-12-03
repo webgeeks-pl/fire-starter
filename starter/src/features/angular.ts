@@ -74,9 +74,9 @@ function addApp(ctx: Context, app: AngularApp): void {
 	});
 	project.addRecipe({
 		group: 'tools',
-		name: 'ng',
+		name: project.recipeNameFor('ng', app.name),
 		params: '*args',
-		doc: 'Run any Angular CLI command, e.g. just ng generate component products/list',
+		doc: `Run any Angular CLI command in ${app.name}, e.g. just ng generate component products/list`,
 		workingDirectory: dir,
 		lines: [ctx.pm.exec('ng {{ args }}')],
 	});

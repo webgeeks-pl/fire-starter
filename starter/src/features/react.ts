@@ -95,9 +95,9 @@ api.use({
 	if (shadcn) {
 		project.addRecipe({
 			group: 'tools',
-			name: 'shadcn',
+			name: project.recipeNameFor('shadcn', app.name),
 			params: '*args',
-			doc: 'Add shadcn/ui components, e.g. just shadcn add dialog',
+			doc: `Add shadcn/ui components to ${app.name}, e.g. just shadcn add dialog`,
 			workingDirectory: dir,
 			lines: [ctx.pm.dlx('shadcn@latest {{ args }}')],
 		});
