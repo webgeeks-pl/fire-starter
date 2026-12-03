@@ -341,10 +341,15 @@ export default defineConfig({
 `;
 
 function nextConfig(apiUrl: string): string {
+	// next dev would otherwise write its own AGENTS.md into this folder; the root AGENTS.md says the same.
+	const agentFiles = `	agentRules: false,
+	experimental: { agentUpgrade: false },`;
 	if (!apiUrl) {
 		return `import type { NextConfig } from 'next';
 
-const config: NextConfig = {};
+const config: NextConfig = {
+${agentFiles}
+};
 
 export default config;
 `;
@@ -355,6 +360,7 @@ export default config;
 const apiUrl = process.env['API_URL'] ?? '${apiUrl}';
 
 const config: NextConfig = {
+${agentFiles}
 	// Browser calls to /api reach the API through this site, so there's no CORS to configure.
 	async rewrites() {
 		return [{ source: '/api/:path*', destination: \`\${apiUrl}/api/:path*\` }];

@@ -253,6 +253,12 @@ describe('next.js', () => {
 		expect(alone.get('web/next.config.ts')).not.toContain('rewrites');
 	});
 
+	it('keeps next dev from writing its own AGENTS.md, and says the same in ours', () => {
+		const files = generate(variants['next.js with shadcn/ui']!).render();
+		expect(files.get('web/next.config.ts')).toContain('agentRules: false');
+		expect(files.get('AGENTS.md')).toContain('web/node_modules/next/dist/docs/');
+	});
+
 	it('starts the dev server, not the production one', () => {
 		expect(full.get('geek.json')).toContain('pnpm --filter web dev');
 		expect(full.get('web/playwright.config.ts')).toContain("command: 'pnpm dev'");

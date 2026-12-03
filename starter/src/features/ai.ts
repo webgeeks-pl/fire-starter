@@ -149,8 +149,20 @@ ${layout.join('\n')}
 - Comments explain **why**, never what or how: the code shows that.
 - Documentation lives in \`docs/\` only. Keep it short and in plain English.
 - Never print, copy or commit secret values. Settings go through the \`add-setting\` skill.
-${ctx.auth !== 'none' ? '- Never weaken sign-in to make something work: the API must check every write. See `docs/auth.md`.\n' : ''}${generated.length > 0 ? `- Never edit generated files:\n${generated.map((line) => `  - ${line}`).join('\n')}\n` : ''}- Commit with the \`commit\` skill: the hooks reject anything else.
+${nextRule(ctx)}${ctx.auth !== 'none' ? '- Never weaken sign-in to make something work: the API must check every write. See `docs/auth.md`.\n' : ''}${generated.length > 0 ? `- Never edit generated files:\n${generated.map((line) => `  - ${line}`).join('\n')}\n` : ''}- Commit with the \`commit\` skill: the hooks reject anything else.
 - Before saying a task is done, verify it with the \`verify-changes\` skill and report what you ran.
+`;
+}
+
+// Next.js changes faster than any model's training data, and ships its docs for the installed version.
+function nextRule(ctx: Context): string {
+	const next = ctx.frontends.find((app) => app.framework === 'next');
+	if (!next) {
+		return '';
+	}
+	return `- Next.js here is likely newer than what you know: APIs, conventions and file names may differ. Before writing
+  Next.js code, read the guide for it in \`${next.name}/node_modules/next/dist/docs/\` (\`index.md\` lists them) and heed
+  deprecation notices.
 `;
 }
 
