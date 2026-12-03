@@ -849,11 +849,8 @@ function settingsStep(app: FrontendApp): string {
 }
 
 function vercelJob(ctx: Context, app: FrontendApp): string {
-	// Run from the app's folder, so the Vercel project needs no Root Directory setting.
 	const vercel = (command: string) =>
-		ctx.pm.dlx(
-			`vercel@${deployTools.vercel} ${command} --cwd ${app.name} --token "$VERCEL_TOKEN"`,
-		);
+		ctx.pm.dlx(`vercel@${deployTools.vercel} ${command} --token "$VERCEL_TOKEN"`);
 	const api = ctx.backends[0];
 	// Next.js passes /api on itself (next.config.ts), so it only needs to know where the API is.
 	const proxiesApi = Boolean(api) && (isSpa(app) || isNext(app));
@@ -908,6 +905,14 @@ ${checkSettings([
 		: []),
 ])}
 ${setupSteps(ctx, '      ', true)}${settingsStep(app) ? `\n${settingsStep(app)}` : ''}
+      - name: Point the Vercel project at ${app.name}/
+        # Vercel builds a monorepo's app from the repository root, told which folder holds it. Set here, so the
+        # project needs no setting up by hand.
+        run: >-
+          curl --fail --silent --show-error --output /dev/null --request PATCH
+          --header "Authorization: Bearer $VERCEL_TOKEN" --header "Content-Type: application/json"
+          --data '{"rootDirectory": "${app.name}"}'
+          "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID"
       # Vercel's documented way to deploy from CI: its CLI builds, then uploads the result.
       - run: ${vercel('pull --yes --environment=production')}
       - name: Build settings${

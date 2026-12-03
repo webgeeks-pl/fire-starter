@@ -688,7 +688,7 @@ describe('deploying frontends', () => {
 		expect(steps).toContain('$API_URL/api/:path*');
 		// Angular builds one folder deeper than Vercel's Angular preset looks.
 		expect(steps).toContain('\\"outputDirectory\\": \\"dist/web/browser\\"');
-		expect(steps).toContain('--cwd web');
+		expect(steps).toContain('{\\"rootDirectory\\": \\"web\\"}');
 		expect(jobs.web.env.VERCEL_PROJECT_ID).toBe('${{ vars.WEB_VERCEL_PROJECT_ID }}');
 	});
 
