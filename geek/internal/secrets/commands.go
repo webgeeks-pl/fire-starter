@@ -103,6 +103,11 @@ func installCommand(tool string) []string {
 }
 
 func Sync(p *project.Project, env string) error {
+	if env != DevEnv {
+		// A local app pointed at the production database is one typo away from deleting real data.
+		return ui.Errorf(`Only dev secrets are synced onto machines. %s secrets go to GitHub instead:
+  just secrets-push %s`, env, env)
+	}
 	key, err := requireKey()
 	if err != nil {
 		return err
@@ -180,6 +185,14 @@ func Edit(p *project.Project, target, env string) error {
 
 	path := repo.FilePath(p.Config.Project, env, target)
 	original := []byte(newFileTemplate)
+	if env != DevEnv {
+		// Starting from dev's keys, emptied, means nothing the app needs gets forgotten.
+		if dev, err := repo.Read(repo.FilePath(p.Config.Project, DevEnv, target), key); err == nil {
+			if emptied, err := emptyValues(dev); err == nil {
+				original = emptied
+			}
+		}
+	}
 	isNew := true
 	if _, err := os.Stat(path); err == nil {
 		isNew = false
@@ -207,11 +220,12 @@ func Edit(p *project.Project, target, env string) error {
 	if err := repo.CommitAndPush(fmt.Sprintf("chore(secrets): %s %s/%s/%s", verb, p.Config.Project, env, target)); err != nil {
 		return err
 	}
-	ui.Ok("Saved. Teammates get it with:  just secrets-sync")
-	if env == "dev" {
-		return Sync(p, env)
+	if env != DevEnv {
+		ui.Ok("Saved. Send it to GitHub with:  just secrets-push %s", env)
+		return nil
 	}
-	return nil
+	ui.Ok("Saved. Teammates get it with:  just secrets-sync")
+	return Sync(p, env)
 }
 
 // editInEditor keeps the decrypted text in a private temporary folder for as short as possible.
@@ -474,4 +488,23 @@ func createRepo(repo *Repo) error {
 	}
 	ui.Ok("Created %s", slug)
 	return repo.Fetch()
+}
+
+// emptyValues keeps a JSON object's keys and nesting and empties every value, as the start of another environment.
+func emptyValues(plain []byte) ([]byte, error) {
+	var value any
+	if err := json.Unmarshal(plain, &value); err != nil {
+		return nil, err
+	}
+	var empty func(any) any
+	empty = func(v any) any {
+		if object, ok := v.(map[string]any); ok {
+			for key, inner := range object {
+				object[key] = empty(inner)
+			}
+			return object
+		}
+		return ""
+	}
+	return json.MarshalIndent(empty(value), "", "\t")
 }

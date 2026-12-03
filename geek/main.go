@@ -32,6 +32,7 @@ const usage = `geek: a project's everyday tooling. Usually run through just; see
   geek secrets setup                first time on a machine: create your key, ask for access
   geek secrets sync [--env dev]     write the secrets where each app reads them
   geek secrets edit <app> [--env dev]
+  geek secrets push <env>           copy staging or production secrets to the GitHub environment
   geek secrets members [list | add <name> <key> | remove <name>]
   geek secrets init [--seed file]   set up a new project in team-secrets
 
@@ -112,7 +113,7 @@ func run(args []string) error {
 
 func secretsCommand(p *project.Project, args []string) error {
 	if len(args) == 0 {
-		return ui.Errorf("Usage: geek secrets setup | sync | edit <app> | members | init")
+		return ui.Errorf("Usage: geek secrets setup | sync | edit <app> | push <env> | members | init")
 	}
 	flags := flag.NewFlagSet("secrets", flag.ContinueOnError)
 	env := flags.String("env", "dev", "environment")
@@ -131,6 +132,11 @@ func secretsCommand(p *project.Project, args []string) error {
 			return err
 		}
 		return secrets.Edit(p, app, *env)
+	case "push":
+		if len(args) != 2 {
+			return ui.Errorf("Usage: geek secrets push <staging | production>")
+		}
+		return secrets.Push(p, args[1])
 	case "members":
 		return secrets.Members(p, args[1:])
 	case "init":

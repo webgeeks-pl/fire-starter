@@ -480,6 +480,18 @@ describe('several frontends', () => {
 	});
 });
 
+describe('staging and production secrets', () => {
+	const files = generate(variants['full example']!).render();
+
+	it('can push them to GitHub', () => {
+		expect(files.get('justfile')).toContain('./geek secrets push {{ env }}');
+	});
+
+	it('names the GitHub secret the way geek writes it', () => {
+		expect(files.get('docs/secrets.md')).toContain('${{ secrets.API_SECRETS }}');
+	});
+});
+
 describe('spartan ui', () => {
 	const spartan = generate(variants['angular with spartan ui']!).render();
 	const plain = generate(variants['angular without a component library']!).render();

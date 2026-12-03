@@ -211,6 +211,21 @@ file for them, too.
 When someone leaves: \`just secrets-members remove <name>\`, then change the secrets they could read.
 Removing their key stops future access, not what they already saw.
 
+## Staging and production
+
+They're never synced onto a machine: a local app pointed at the production database is one typo away from
+deleting real data. Instead, they're edited in team-secrets and sent to GitHub:
+
+| You want to | Run |
+|---|---|
+| Create or change them | \`just secrets-edit <app> staging\` (opens with dev's keys, values empty) |
+| Send them to GitHub | \`just secrets-push staging\` |
+
+\`secrets-push\` puts each app's values into the repository's GitHub environment of the same name, as one secret
+holding its JSON: ${ctx.answers.apps.map((app) => `\`${githubSecretName(app.name)}\``).join(', ')}. A deploy job reads them with
+\`environment: staging\` and \`\${{ secrets.${githubSecretName((ctx.backends[0] ?? ctx.answers.apps[0])?.name ?? 'api')} }}\`. Push again
+after every change: GitHub keeps its own copy.
+
 ## Adding a new setting
 
 Add the value with \`just secrets-edit\`, list the key in ${ctx.hasCompose ? '`.env.example` or ' : ''}the app's example config, and use it in code.
@@ -418,6 +433,11 @@ Add more with \`just shadcn add dialog\` (any name from the shadcn/ui site). Col
 				: ''
 		}`,
 	};
+}
+
+/** Matches geek's GitHubSecretName: one GitHub secret per app, holding its JSON. */
+function githubSecretName(app: string): string {
+	return `${app.toUpperCase().replaceAll('-', '_')}_SECRETS`;
 }
 
 function secretDestinations(ctx: Context): string[] {
@@ -937,7 +957,9 @@ app reads it.
 
 ## Consequences
 
-Access is managed by adding and removing keys. Removing someone stops future access only; secrets they could read
+Access is managed by adding and removing keys. Staging and production secrets go to GitHub environments instead of
+developers' machines. Removing someone stops future
+access only; secrets they could read
 must be changed.
 `,
 		},

@@ -99,6 +99,9 @@ type Member struct {
 	Key  string
 }
 
+// DevEnv is the only environment synced onto developers' machines.
+const DevEnv = "dev"
+
 func (r *Repo) Members() ([]Member, error) {
 	file, err := os.Open(filepath.Join(r.Dir, "members.txt"))
 	if os.IsNotExist(err) {

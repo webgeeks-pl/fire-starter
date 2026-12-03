@@ -27,8 +27,14 @@ team-secrets/
 ```
 
 Each file is sops-encrypted JSON in the same shape as `appsettings.json`. geek writes exactly what `sops --encrypt`
-writes, and the tests check that against the real sops binary. Every membership change re-encrypts every file with
-a new data key, so a removed member's key opens nothing written afterwards.
+writes, and the tests check that against the real sops binary.
+
+Every membership change re-encrypts every file with a new data key, so a removed member's key opens nothing
+written afterwards.
+
+Only `dev` is synced onto machines. `geek secrets push <env>` copies an environment into the GitHub environment
+of the same name instead, one secret per app (`API_SECRETS` for `api`) holding its JSON, for deploy workflows.
+The values go to `gh`'s stdin and never touch disk.
 
 `geek.json` says where each app's secrets go:
 
@@ -40,14 +46,14 @@ a new data key, so a removed member's key opens nothing written afterwards.
 
 ## Code tour
 
-| Package                                        |                                                                         |
-| ---------------------------------------------- | ----------------------------------------------------------------------- |
-| `internal/vault`                               | age keys, sops encryption and decryption                                |
-| `internal/secrets`                             | the team-secrets clone, members, `setup`/`sync`/`edit`/`members`/`init` |
-| `internal/dev`                                 | `geek dev` and `geek wait`                                              |
-| `internal/procs`                               | starting and stopping process trees, per OS                             |
-| `internal/hook`                                | the Claude Code hooks                                                   |
-| `internal/doctor`, `clean`, `check`, `gitflow` | the remaining commands                                                  |
+| Package                                        |                                                                                |
+| ---------------------------------------------- | ------------------------------------------------------------------------------ |
+| `internal/vault`                               | age keys, sops encryption and decryption                                       |
+| `internal/secrets`                             | the team-secrets clone, members, `setup`/`sync`/`edit`/`push`/`members`/`init` |
+| `internal/dev`                                 | `geek dev` and `geek wait`                                                     |
+| `internal/procs`                               | starting and stopping process trees, per OS                                    |
+| `internal/hook`                                | the Claude Code hooks                                                          |
+| `internal/doctor`, `clean`, `check`, `gitflow` | the remaining commands                                                         |
 
 ```sh
 cd geek && go test ./...

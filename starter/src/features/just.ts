@@ -120,6 +120,13 @@ function addCommonRecipes(ctx: Context): void {
 	});
 	add({
 		group: 'secrets',
+		name: 'secrets-push',
+		params: 'env',
+		doc: 'Copy staging or production secrets to the GitHub environment, e.g. just secrets-push staging',
+		lines: ['./geek secrets push {{ env }}'],
+	});
+	add({
+		group: 'secrets',
 		name: 'secrets-members',
 		params: '*args="list"',
 		doc: 'Manage who can decrypt: list | add <name> <key> | remove <name>',
