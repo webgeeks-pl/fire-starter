@@ -37,3 +37,16 @@ func TestGitHubSecretName(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+func TestClosingAPrefilledFileSavesIt(t *testing.T) {
+	content := []byte(`{"POSTGRES_PASSWORD": "Xy3generated"}`)
+	if nothingToSave(content, content, true) {
+		t.Error("a new staging file filled in from dev was dropped when the editor closed unchanged")
+	}
+	if !nothingToSave(content, content, false) {
+		t.Error("an existing file closed unchanged was saved again")
+	}
+	if !nothingToSave([]byte(newFileTemplate), []byte(newFileTemplate), false) {
+		t.Error("the example template was saved as secrets")
+	}
+}

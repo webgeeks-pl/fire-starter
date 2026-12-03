@@ -659,7 +659,7 @@ services:
       - --entrypoints.web.address=:80
       - --entrypoints.web.http.redirections.entrypoint.to=websecure
       - --entrypoints.websecure.address=:443
-      - --certificatesresolvers.letsencrypt.acme.email=\${ACME_EMAIL:?Set ACME_EMAIL: Let's Encrypt writes there about expiring certificates}
+      - --certificatesresolvers.letsencrypt.acme.email=\${ACME_EMAIL:?Set ACME_EMAIL to where Let's Encrypt should write about expiring certificates}
       - --certificatesresolvers.letsencrypt.acme.storage=/certificates/acme.json
       - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
     ports:

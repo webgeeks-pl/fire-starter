@@ -251,6 +251,29 @@ describe.each(Object.entries(variants))('%s', (_, input) => {
 		}
 	});
 
+	// A ": " inside an unquoted list item makes it a map, which is valid YAML but not what compose accepts.
+	it('writes compose files whose lists hold only strings', () => {
+		for (const [path, content] of files) {
+			if (!path.endsWith('compose.yaml')) {
+				continue;
+			}
+			const services = parseYaml(content, { merge: true }).services ?? {};
+			for (const [name, service] of Object.entries<Record<string, unknown>>(services)) {
+				for (const key of ['command', 'entrypoint', 'labels', 'ports', 'volumes']) {
+					const list = service[key];
+					if (Array.isArray(list)) {
+						for (const item of list) {
+							expect(
+								typeof item,
+								`${path} ${name}.${key}: ${JSON.stringify(item)}`,
+							).toBe('string');
+						}
+					}
+				}
+			}
+		}
+	});
+
 	it('writes valid JSON', () => {
 		for (const [path, content] of files) {
 			if (path.endsWith('.json') && !path.includes('tsconfig')) {

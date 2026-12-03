@@ -207,7 +207,8 @@ func Edit(p *project.Project, target, env string) error {
 	if err != nil {
 		return err
 	}
-	if bytes.Equal(bytes.TrimSpace(edited), bytes.TrimSpace(original)) {
+	prefilled := isNew && !bytes.Equal(original, []byte(newFileTemplate))
+	if nothingToSave(edited, original, prefilled) {
 		ui.Info("No changes.")
 		return nil
 	}
@@ -227,6 +228,12 @@ func Edit(p *project.Project, target, env string) error {
 	}
 	ui.Ok("Saved. Teammates get it with:  just secrets-sync")
 	return Sync(p, env)
+}
+
+// nothingToSave is true when the editor was closed without changes. A new file filled in from dev still gets
+// saved as it is: its passwords were just generated, and closing the editor accepts them.
+func nothingToSave(edited, original []byte, prefilled bool) bool {
+	return !prefilled && bytes.Equal(bytes.TrimSpace(edited), bytes.TrimSpace(original))
 }
 
 // editInEditor keeps the decrypted text in a private temporary folder for as short as possible.
