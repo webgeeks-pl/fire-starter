@@ -103,7 +103,7 @@ const aspnetDefaults: AspnetApp['options'] = { apiStyle: 'controllers', apiUi: '
 export function describeApp(app: App): string {
 	if (app.framework === 'angular') {
 		const styling = { tailwind: 'Tailwind', css: 'CSS', scss: 'SCSS' }[app.options.styling];
-		return `Angular · ${styling}`;
+		return `Angular · ${styling}${app.options.uiLibrary === 'spartan' ? ' · Spartan UI' : ''}`;
 	}
 	if (app.framework === 'astro') {
 		const styling = app.options.styling === 'tailwind' ? 'Tailwind' : 'CSS';
@@ -132,7 +132,24 @@ async function customizeAngular(options: AngularApp['options']): Promise<Angular
 			],
 		}),
 	);
-	return { ...options, styling };
+	if (styling !== 'tailwind') {
+		return { ...options, styling, uiLibrary: 'none' };
+	}
+	const uiLibrary = await ask(
+		p.select({
+			message: 'Components',
+			initialValue: options.uiLibrary,
+			options: [
+				{
+					value: 'spartan' as const,
+					label: 'Spartan UI',
+					hint: 'shadcn/ui for Angular: accessible components copied into your code',
+				},
+				{ value: 'none' as const, label: 'None' },
+			],
+		}),
+	);
+	return { ...options, styling, uiLibrary };
 }
 
 async function customizeReact(options: ReactApp['options']): Promise<ReactApp['options']> {

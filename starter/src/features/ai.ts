@@ -20,6 +20,10 @@ export function ai(ctx: Context): void {
 		webLint: web ? ctx.pm.run(web, 'lint') : '',
 		webBuild: web ? ctx.pm.run(web, 'build') : '',
 		exec: ctx.pm.exec(''),
+		uiRule:
+			web?.framework === 'angular' && web.options.uiLibrary === 'spartan'
+				? '- UI: Spartan UI components in `libs/ui/` (`hlmBtn`, `hlmInput`, `<hlm-field>`…), imported from\n  `@spartan-ng/helm/<name>`. Use them before writing your own; add more with `just spartan <name>`.\n'
+				: '',
 		update: ctx.pm.update,
 		authRule:
 			ctx.auth === 'none'

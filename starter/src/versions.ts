@@ -20,6 +20,9 @@ export const dotnet = {
 
 export const node = {
 	pnpm: '12.26.0',
+	spartanBrain: '1.11.2',
+	spartanCli: '1.11.2',
+	cn: '^0.5.2',
 	yarn: '4.19.0',
 	bun: '1.4.5',
 	angular: '^22.3.0',

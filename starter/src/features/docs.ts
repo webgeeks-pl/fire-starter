@@ -143,6 +143,13 @@ function dailyWork(ctx: Context): Doc {
 	) {
 		rows.push('| `just shadcn add dialog` | Add shadcn/ui components |');
 	}
+	if (
+		ctx.frontends.some(
+			(app) => app.framework === 'angular' && app.options.uiLibrary === 'spartan',
+		)
+	) {
+		rows.push('| `just spartan dialog` | Add Spartan UI components |');
+	}
 
 	return {
 		file: 'daily-work.md',
@@ -284,7 +291,21 @@ Requests to \`/api\` go to the API: locally through \`proxy.conf.json\`, so ther
 \`ApiClient\` from \`core/\`, which checks every path and body against [the contract](contract.md).
 `
 		: ''
-}`,
+}${
+			app.options.uiLibrary === 'spartan'
+				? `
+## Components
+
+[Spartan UI](https://spartan.ng) is shadcn/ui for Angular. Its behaviour (focus, keyboard, ARIA) comes from the
+\`@spartan-ng/brain\` package; the styled components are your code, in \`libs/ui/\`, imported as
+\`@spartan-ng/helm/<name>\`. Change them freely.
+
+Add more with \`just spartan dialog\` (any name from the Spartan site). Colors and radius are CSS variables in
+\`src/styles.css\`: restyle the app there, not in each component. Form fields go in \`<hlm-field>\`, which links
+each error message to its input for screen readers.
+`
+				: ''
+		}`,
 	};
 }
 

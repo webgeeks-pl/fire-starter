@@ -145,6 +145,14 @@ function allowBuilds(ctx: Context): Record<string, boolean> {
 	if (frameworks.has('angular')) {
 		Object.assign(builds, { '@parcel/watcher': false, lmdb: false, 'msgpackr-extract': false });
 	}
+	if (
+		ctx.frontends.some(
+			(app) => app.framework === 'angular' && app.options.uiLibrary === 'spartan',
+		)
+	) {
+		// Spartan's CLI runs on Nx, which works without its native helper.
+		builds['nx'] = false;
+	}
 	if (frameworks.has('next') || frameworks.has('astro')) {
 		builds['sharp'] = false;
 	}

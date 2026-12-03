@@ -2,7 +2,8 @@ export type Content = 'example' | 'clean';
 
 export type AngularOptions = {
 	styling: 'tailwind' | 'css' | 'scss';
-	uiLibrary: 'none';
+	// Spartan UI is built on Tailwind, so it's only offered with Tailwind.
+	uiLibrary: 'spartan' | 'none';
 	rendering: 'spa';
 	i18n: 'none';
 };

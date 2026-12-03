@@ -141,6 +141,22 @@ const variants: Record<string, Answers> = {
 			aspnetApp(),
 		],
 	}),
+	'angular with spartan ui': answers({
+		apps: [
+			{
+				kind: 'frontend',
+				framework: 'angular',
+				name: 'web',
+				options: {
+					styling: 'tailwind',
+					uiLibrary: 'spartan',
+					rendering: 'spa',
+					i18n: 'none',
+				},
+			},
+			aspnetApp(),
+		],
+	}),
 	'no extras': answers({
 		extras: { tests: false, hooks: false, ci: false, vscode: false, ai: false },
 	}),
@@ -450,6 +466,43 @@ describe('several frontends', () => {
 	it('gives each app its own tool recipes', () => {
 		expect(files.get('justfile')).toMatch(/^shadcn \*args:/m);
 		expect(files.get('justfile')).toMatch(/^shadcn-site \*args:/m);
+	});
+});
+
+describe('spartan ui', () => {
+	const spartan = generate(variants['angular with spartan ui']!).render();
+	const plain = generate(variants['full example']!).render();
+
+	it('copies the components and maps their import paths', () => {
+		expect(spartan.has('web/libs/ui/button/src/lib/hlm-button.ts')).toBe(true);
+		const tsconfig = JSON.parse(spartan.get('web/tsconfig.json')!);
+		expect(tsconfig.compilerOptions.paths['@spartan-ng/helm/field']).toEqual([
+			'./libs/ui/field/src/index.ts',
+		]);
+		expect(JSON.parse(spartan.get('web/tsconfig.app.json')!).include).toContain(
+			'libs/ui/**/src/**/*.ts',
+		);
+		expect(plain.has('web/libs/ui/button/src/lib/hlm-button.ts')).toBe(false);
+		expect(JSON.parse(plain.get('web/tsconfig.json')!).compilerOptions.paths).toBeUndefined();
+	});
+
+	it('uses the components in the example', () => {
+		expect(spartan.get('web/src/app/features/products/product-form.ts')).toContain(
+			'<hlm-field>',
+		);
+		expect(plain.get('web/src/app/features/products/product-form.ts')).not.toContain('hlm');
+	});
+
+	it('styles with the Spartan theme', () => {
+		expect(spartan.get('web/src/styles.css')).toContain('hlm-tailwind-preset.css');
+		expect(spartan.get('web/src/app/app.config.ts')).toContain('provideSpartanHlm()');
+	});
+
+	it('can add more components, and keeps Nx out of the way', () => {
+		expect(spartan.get('justfile')).toContain('ng generate @spartan-ng/cli:ui');
+		expect(spartan.get('pnpm-workspace.yaml')).toContain("'nx': false");
+		expect(spartan.get('.gitignore')).toContain('.nx/');
+		expect(plain.get('pnpm-workspace.yaml')).not.toContain('nx');
 	});
 });
 

@@ -17,8 +17,14 @@ function addApp(ctx: Context, app: AngularApp): void {
 	const { project } = ctx;
 	const dir = app.name;
 	const styleExt = app.options.styling === 'scss' ? 'scss' : 'css';
+	const spartan = app.options.uiLibrary === 'spartan';
 	const vars = {
 		...ctx.vars,
+		// Spartan's components live in libs/ui and are imported as @spartan-ng/helm/<name>, like a package.
+		tsPaths: spartan
+			? `,\n\t\t"paths": {\n${spartanLibraries.map((lib) => `\t\t\t"@spartan-ng/helm/${lib}": ["./libs/ui/${lib}/src/index.ts"]`).join(',\n')}\n\t\t}`
+			: '',
+		uiInclude: spartan ? ', "libs/ui/**/src/**/*.ts"' : '',
 		appTitle: toPascalCase(ctx.answers.name),
 		contractPackage: `@${ctx.answers.name}/api-client`,
 		authConfigType: authConfigType(ctx),
@@ -28,15 +34,26 @@ function addApp(ctx: Context, app: AngularApp): void {
 	if (ctx.contract) {
 		project.copyTemplate(ctx.template('angular/contract'), dir, vars);
 	}
+	if (spartan) {
+		project.copyTemplate(ctx.template('angular/spartan'), dir, vars);
+	}
 	if (hasExample(ctx)) {
 		project.copyTemplate(ctx.template('angular/example'), dir, vars);
+		project.copyTemplate(
+			ctx.template(spartan ? 'angular/example-spartan' : 'angular/example-plain'),
+			dir,
+			vars,
+		);
 	}
 	if (ctx.auth !== 'none') {
 		project.copyTemplate(ctx.template(`angular/auth-${ctx.auth}`), dir, vars);
 	}
-	project.addFile(`${dir}/src/app/app.config.ts`, appConfig(ctx));
+	project.addFile(`${dir}/src/app/app.config.ts`, appConfig(ctx, spartan));
 
-	project.addFile(`${dir}/src/styles.${styleExt}`, globalStyles(app));
+	// Spartan's template brings the stylesheet: Tailwind plus the theme its components are drawn with.
+	if (!spartan) {
+		project.addFile(`${dir}/src/styles.${styleExt}`, globalStyles(app));
+	}
 	if (app.options.styling === 'tailwind') {
 		project.mergeJson(`${dir}/.postcssrc.json`, { plugins: { '@tailwindcss/postcss': {} } });
 	}
@@ -80,12 +97,30 @@ function addApp(ctx: Context, app: AngularApp): void {
 		workingDirectory: dir,
 		lines: [ctx.pm.exec('ng {{ args }}')],
 	});
+	if (spartan) {
+		const first = !project.hasRecipe('spartan');
+		project.addRecipe({
+			group: 'tools',
+			name: project.recipeNameFor('spartan', app.name),
+			params: '*args',
+			doc: `Add Spartan UI components to ${app.name}, e.g. just spartan dialog`,
+			workingDirectory: dir,
+			lines: [ctx.pm.exec('ng generate @spartan-ng/cli:ui {{ args }}')],
+		});
+		// Its generators run on Nx, which leaves a cache behind.
+		if (first) {
+			project.addLines('.gitignore', ['', '# Nx (Spartan UI generators)', '.nx/']);
+		}
+	}
 	project.addCheck('build', ctx.pm.run(app, 'build'));
 	project.addCheck('lint', ctx.pm.run(app, 'lint'));
 	if (ctx.answers.extras.tests) {
 		project.addCheck('test', ctx.pm.run(app, 'test'));
 	}
 }
+
+/** The components the example uses, and those they depend on; the CLI adds more. */
+const spartanLibraries = ['utils', 'button', 'input', 'label', 'field', 'separator'];
 
 function globalStyles(app: AngularApp): string {
 	if (app.options.styling === 'tailwind') {
@@ -192,7 +227,7 @@ export const routes: Routes = [
 `;
 }
 
-function appConfig(ctx: Context): string {
+function appConfig(ctx: Context, spartan: boolean): string {
 	const auth = ctx.auth !== 'none';
 	const initializer = auth
 		? `
@@ -213,7 +248,7 @@ function appConfig(ctx: Context): string {
 	provideBrowserGlobalErrorListeners,
 } from '@angular/core';
 import { provideHttpClient, withFetch${auth ? ', withInterceptors' : ''} } from '@angular/common/http';
-import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { provideRouter, withComponentInputBinding } from '@angular/router';${spartan ? "\nimport { provideSpartanHlm } from '@spartan-ng/helm/utils';" : ''}
 import { routes } from './app.routes';
 import { AppConfigService } from './core/app-config';${auth ? "\nimport { authInterceptor, AuthService } from './core/auth';" : ''}
 
@@ -221,7 +256,7 @@ export const appConfig: ApplicationConfig = {
 	providers: [${initializer}
 		provideBrowserGlobalErrorListeners(),
 		provideHttpClient(withFetch()${auth ? ', withInterceptors([authInterceptor])' : ''}),
-		provideRouter(routes, withComponentInputBinding()),
+		provideRouter(routes, withComponentInputBinding()),${spartan ? '\n\t\t// Keeps dialogs and popovers from Spartan above fixed elements, as its docs advise.\n\t\tprovideSpartanHlm(),' : ''}
 	],
 };
 `;
@@ -255,6 +290,11 @@ function packageJson(ctx: Context, app: AngularApp): Record<string, unknown> {
 		'typescript-eslint': node.typescriptEslint,
 		vitest: node.vitest,
 	};
+	if (app.options.uiLibrary === 'spartan') {
+		// Its generators add more components: just spartan button.
+		devDependencies['@spartan-ng/cli'] = node.spartanCli;
+		devDependencies['tw-animate-css'] = node.twAnimateCss;
+	}
 	if (app.options.styling === 'tailwind') {
 		devDependencies['@tailwindcss/postcss'] = node.tailwind;
 		devDependencies['postcss'] = node.postcss;
@@ -277,6 +317,14 @@ function packageJson(ctx: Context, app: AngularApp): Record<string, unknown> {
 		rxjs: node.rxjs,
 		...authDependencies(ctx),
 		tslib: node.tslib,
+		...(app.options.uiLibrary === 'spartan'
+			? {
+					'@angular/cdk': node.angular,
+					'@spartan-ng/brain': node.spartanBrain,
+					'class-variance-authority': node.cva,
+					cn: node.cn,
+				}
+			: {}),
 	};
 	if (ctx.contract) {
 		dependencies[`@${ctx.answers.name}/api-client`] = ctx.pm.workspaceDependency;

@@ -15,14 +15,14 @@ summary at the end lets you edit any answer before anything is created.
 
 ## What it can make
 
-|          | Choices                                                                                                              |
-| -------- | -------------------------------------------------------------------------------------------------------------------- |
-| Frontend | Angular (Tailwind, CSS or SCSS) · React with Vite or Next.js (Tailwind with or without shadcn/ui, or CSS)            |
-| Website  | Astro, with content from Sveltia CMS, Pages CMS, Sanity or plain Markdown (Tailwind with or without daisyUI, or CSS) |
-| Backend  | ASP.NET (controllers or minimal APIs; Scalar or Swagger UI)                                                          |
-| Database | PostgreSQL, SQL Server or SQLite, plus Redis as a cache                                                              |
-| Sign-in  | OpenID Connect (with Keycloak in Docker locally) or Supabase, for Angular, React and Next.js with an API             |
-| Packages | pnpm, npm, Yarn or Bun for the JavaScript apps (Node runs them either way)                                           |
+|          | Choices                                                                                                                              |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Frontend | Angular (Tailwind with or without Spartan UI, CSS or SCSS) · React with Vite or Next.js (Tailwind with or without shadcn/ui, or CSS) |
+| Website  | Astro, with content from Sveltia CMS, Pages CMS, Sanity or plain Markdown (Tailwind with or without daisyUI, or CSS)                 |
+| Backend  | ASP.NET (controllers or minimal APIs; Scalar or Swagger UI)                                                                          |
+| Database | PostgreSQL, SQL Server or SQLite, plus Redis as a cache                                                                              |
+| Sign-in  | OpenID Connect (with Keycloak in Docker locally) or Supabase, for Angular, React and Next.js with an API                             |
+| Packages | pnpm, npm, Yarn or Bun for the JavaScript apps (Node runs them either way)                                                           |
 
 A frontend and a backend together get a typed API contract between them. The example is a small
 Products feature on both sides; it needs a backend with a database, so without one the apps start clean.

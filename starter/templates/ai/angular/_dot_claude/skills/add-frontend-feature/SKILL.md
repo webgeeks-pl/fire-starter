@@ -10,7 +10,7 @@ description: Add a page, component, form or API call to the Angular app in <%= w
 - `src/app/features/<feature>/`: the feature's components, one lazy route each in `src/app/app.routes.ts`.
 - `src/app/core/`: app-wide singletons (API client, config). `src/app/shared/`: reusable components.
 - Scaffold with `just ng generate component features/orders/order-list` or the Angular CLI MCP tools.
-
+<%= uiRule %>
 ## How the code looks
 
 - Standalone components (no `standalone: true`, it's the default), `inject()`, `input()`/`output()`, signals and
