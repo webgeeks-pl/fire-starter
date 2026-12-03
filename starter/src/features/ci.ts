@@ -1,5 +1,5 @@
 import type { Context } from '../context.ts';
-import { deploys } from '../model.ts';
+import { serverDockerfiles } from './deploy.ts';
 import { images } from '../versions.ts';
 import { usesConfigJson } from './frontend.ts';
 
@@ -95,9 +95,14 @@ ${env.map((line) => `          ${line}`).join('\n')}
 `;
 }
 
-function setupSteps(ctx: Context, indent: string): string {
-	const steps = [`- uses: ${actions.checkout}`, `- uses: ${actions.setupJust}`];
-	if (ctx.hasCsharp) {
+/** Checks out and installs everything. Deploy jobs that build only a frontend skip just and .NET. */
+export function setupSteps(ctx: Context, indent: string, frontendOnly = false): string {
+	const steps = [`- uses: ${actions.checkout}`];
+	if (!frontendOnly) {
+		steps.push(`- uses: ${actions.setupJust}`);
+	}
+	const dotnet = ctx.hasCsharp && !frontendOnly;
+	if (dotnet) {
 		steps.push(`- uses: ${actions.setupDotnet}
   with:
     global-json-file: global.json`);
@@ -132,7 +137,7 @@ function setupSteps(ctx: Context, indent: string): string {
 		}
 		steps.push(`- run: ${ctx.pm.ciInstall}`);
 	}
-	if (ctx.hasCsharp) {
+	if (dotnet) {
 		steps.push(
 			ctx.hasDatabase
 				? `- run: dotnet tool restore\n- run: dotnet restore ${ctx.csharp.solution}`
@@ -211,18 +216,19 @@ ${startKeycloak(ctx)}      - run: just test-e2e
           retention-days: 7
 `;
 	}
-	if (deploys(ctx.answers)) {
+	const dockerfiles = serverDockerfiles(ctx);
+	if (dockerfiles.length > 0) {
 		const [dev] = ctx.answers.branches;
 		yaml += `
   image:
     # Only on promotions: a Dockerfile that stopped building would otherwise first fail on the server.
     if: github.base_ref != '${dev}'
-    name: Deploy image builds
+    name: Deploy images build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: ${actions.checkout}
-      - run: docker build --file ${ctx.backends[0]!.name}/Dockerfile .
+${dockerfiles.map((file) => `      - run: docker build --file ${file} .`).join('\n')}
 `;
 	}
 	return yaml;

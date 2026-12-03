@@ -111,10 +111,21 @@ export type Extras = {
 	ai: boolean;
 };
 
+/** Where a frontend's staging and production run. */
+export type FrontendHost = 'server' | 'vercel' | 'cloudflare';
+
+export const frontendHostLabels: Record<FrontendHost, string> = {
+	server: 'your server',
+	vercel: 'Vercel',
+	cloudflare: 'Cloudflare',
+};
+
 /** Where staging and production run. The API always runs on the team's own servers. */
 export type Hosting = {
 	// On the server, the database runs in Docker next to the API; managed means a connection string in the secrets.
 	database: 'server' | 'managed';
+	/** By app name; a frontend that isn't listed runs on the server. */
+	frontends: Record<string, FrontendHost>;
 };
 
 export const databaseHostingLabels: Record<Hosting['database'], string> = {
@@ -153,7 +164,15 @@ export const defaultExtras: Extras = {
 	ai: true,
 };
 
-/** Deploying needs something to run on the servers: for now, the API. */
+/** Next.js deploys differently (it runs on a server of its own) and isn't covered yet. */
+export function deployedApps(answers: Answers): App[] {
+	return answers.apps.filter((app) => app.framework !== 'next');
+}
+
 export function deploys(answers: Answers): boolean {
-	return answers.extras.deploy && answers.apps.some((app) => app.kind === 'backend');
+	return answers.extras.deploy && deployedApps(answers).length > 0;
+}
+
+export function frontendHost(answers: Answers, app: FrontendApp): FrontendHost {
+	return answers.hosting.frontends[app.name] ?? 'server';
 }

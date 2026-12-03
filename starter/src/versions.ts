@@ -100,6 +100,16 @@ export const images = {
 	dotnetRuntime: 'mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra',
 	traefik: 'traefik:v3.8',
 	alpine: 'alpine:3.24',
+	// Frontends on a server: built with Node, served by Caddy.
+	node: 'node:24-slim',
+	caddy: 'caddy:2.11-alpine',
+} as const;
+
+// Frontends on Vercel or Cloudflare are deployed with their CLIs, run through the package manager without installing.
+export const deployTools = {
+	vercel: '68.5.0',
+	wrangler: '4.170.0',
+	cloudflareCompatibilityDate: '2026-12-01',
 } as const;
 
 // Where ./geek downloads its binary from. Public on purpose: every generated repository fetches it.

@@ -171,7 +171,39 @@ const variants: Record<string, Answers> = {
 	}),
 	'sqlite, deployed': answers({ databases: ['sqlite'] }),
 	'sql server and redis, deployed': answers({ databases: ['sqlserver', 'redis'] }),
-	'managed database': answers({ hosting: { database: 'managed' } }),
+	'managed database': answers({ hosting: { database: 'managed', frontends: {} } }),
+	'web on vercel': answers({ hosting: { database: 'server', frontends: { web: 'vercel' } } }),
+	'web on cloudflare': answers({
+		hosting: { database: 'server', frontends: { web: 'cloudflare' } },
+	}),
+	'two sites on the server': answers({
+		apps: [
+			{
+				kind: 'frontend',
+				framework: 'angular',
+				name: 'web',
+				options: { styling: 'tailwind', uiLibrary: 'none', rendering: 'spa', i18n: 'none' },
+			},
+			{
+				kind: 'frontend',
+				framework: 'astro',
+				name: 'site',
+				options: { styling: 'tailwind', uiLibrary: 'none', cms: 'none' },
+			},
+			aspnetApp(),
+		],
+	}),
+	'astro site alone': answers({
+		apps: [
+			{
+				kind: 'frontend',
+				framework: 'astro',
+				name: 'site',
+				options: { styling: 'tailwind', uiLibrary: 'none', cms: 'sanity' },
+			},
+		],
+		databases: [],
+	}),
 	'no extras': answers({
 		extras: { tests: false, hooks: false, ci: false, deploy: false, vscode: false, ai: false },
 	}),
@@ -503,7 +535,7 @@ describe('deploying', () => {
 	it('builds the API and runs it with its database behind the proxy', () => {
 		expect(server.get('api/Dockerfile')).toContain('dotnet ef migrations bundle');
 		const services = compose(server).services;
-		expect(Object.keys(services).sort()).toEqual(['api', 'backup', 'db', 'migrate']);
+		expect(Object.keys(services).sort()).toEqual(['api', 'backup', 'db', 'migrate', 'web']);
 		expect(services.migrate.profiles).toEqual(['migrate']);
 		expect(services.api.depends_on.migrate).toBeUndefined();
 		expect(services.api.environment.ConnectionStrings__Default).toContain('Host=db');
@@ -539,7 +571,7 @@ describe('deploying', () => {
 
 	it('leaves a managed database out', () => {
 		const services = compose(managed).services;
-		expect(Object.keys(services).sort()).toEqual(['api', 'migrate']);
+		expect(Object.keys(services).sort()).toEqual(['api', 'migrate', 'web']);
 		expect(services.api.environment.ConnectionStrings__Default).toBeUndefined();
 		expect(managed.get('.github/workflows/deploy.yml')).not.toContain('POSTGRES_PASSWORD');
 	});
@@ -555,6 +587,69 @@ describe('deploying', () => {
 	it('is optional', () => {
 		expect(none.has('deploy/compose.yaml')).toBe(false);
 		expect(none.get('api/src/DemoShop.Api/Program.cs')).not.toContain('/run/secrets');
+	});
+});
+
+describe('deploying frontends', () => {
+	const workflow = (files: Map<string, string>) =>
+		parseYaml(files.get('.github/workflows/deploy.yml')!);
+	const compose = (files: Map<string, string>) =>
+		parseYaml(files.get('deploy/compose.yaml')!, { merge: true });
+
+	it('serves an app on the server next to the API, with its settings as config.json', () => {
+		const files = generate(variants['full example']!).render();
+		const web = compose(files).services.web;
+		expect(web.secrets).toEqual([{ source: 'web', target: '/srv/config.json' }]);
+		expect(web.labels).toContain(
+			'traefik.http.routers.demo-shop-${ENVIRONMENT}-web.rule=Host(`${DOMAIN:?}`)',
+		);
+		expect(files.get('web/Dockerfile')).toContain(
+			'COPY --from=build /src/web/dist/web/browser /srv',
+		);
+		expect(files.get('web/Caddyfile')).toContain('try_files {path} /index.html');
+		expect(Object.keys(workflow(files).jobs)).toEqual(['server']);
+	});
+
+	it('deploys to Vercel from GitHub Actions, passing /api on to the server', () => {
+		const files = generate(variants['web on vercel']!).render();
+		const jobs = workflow(files).jobs;
+		expect(Object.keys(jobs)).toEqual(['server', 'web']);
+		expect(compose(files).services.web).toBeUndefined();
+		const steps = JSON.stringify(jobs.web.steps);
+		expect(steps).toContain('vercel@');
+		expect(steps).toContain('vercel@68.5.0 deploy --prebuilt --prod');
+		expect(steps).toContain('$API_URL/api/:path*');
+		expect(jobs.web.env.VERCEL_PROJECT_ID).toBe('${{ vars.WEB_VERCEL_PROJECT_ID }}');
+	});
+
+	it('deploys to Cloudflare with a Worker that passes /api on', () => {
+		const files = generate(variants['web on cloudflare']!).render();
+		const steps = JSON.stringify(workflow(files).jobs.web.steps);
+		expect(steps).toContain('--name demo-shop-web-$ENVIRONMENT --var API_URL:$API_URL');
+		expect(files.get('web/wrangler.jsonc')).toContain('"run_worker_first": ["/api/*"]');
+		expect(files.get('web/cloudflare/worker.js')).toContain('env.API_URL');
+	});
+
+	it('gives a second site on the server its own domain, and the API answers on both', () => {
+		const files = generate(variants['two sites on the server']!).render();
+		const services = compose(files).services;
+		expect(services.site.labels).toContain(
+			'traefik.http.routers.demo-shop-${ENVIRONMENT}-site.rule=Host(`${SITE_DOMAIN:?}`)',
+		);
+		expect(services.api.labels.join()).toContain(
+			'(Host(`${DOMAIN:?}`) || Host(`${SITE_DOMAIN:?}`))',
+		);
+		expect(services.site.build.secrets).toEqual(['site']);
+		expect(files.get('site/Dockerfile')).toContain(
+			'node deploy/env-file.mjs /run/secrets/site',
+		);
+	});
+
+	it('deploys a site with no API', () => {
+		const files = generate(variants['astro site alone']!).render();
+		expect(Object.keys(compose(files).services)).toEqual(['site']);
+		expect(files.get('.github/workflows/deploy.yml')).toContain('"https://$DOMAIN/"');
+		expect(files.has('api/Dockerfile')).toBe(false);
 	});
 });
 

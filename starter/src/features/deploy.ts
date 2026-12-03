@@ -1,7 +1,7 @@
 import type { Context } from '../context.ts';
-import { type AspnetApp, deploys } from '../model.ts';
-import { images } from '../versions.ts';
-import { actions } from './ci.ts';
+import { type AspnetApp, type FrontendApp, deployedApps, deploys, frontendHost } from '../model.ts';
+import { node, images, deployTools } from '../versions.ts';
+import { actions, setupSteps } from './ci.ts';
 
 /** The branches that deploy: every one after the first, which is where work comes together. */
 export function deployBranches(ctx: Context): string[] {
@@ -18,17 +18,89 @@ export function runnerLabel(ctx: Context, environment: string): string {
 	return `${ctx.answers.name}-${environment}`;
 }
 
+/** Frontends that deploy, with where. */
+function frontends(ctx: Context): { app: FrontendApp; host: ReturnType<typeof frontendHost> }[] {
+	return deployedApps(ctx.answers)
+		.filter((app): app is FrontendApp => app.kind === 'frontend')
+		.map((app) => ({ app, host: frontendHost(ctx.answers, app) }));
+}
+
+function serverFrontends(ctx: Context): FrontendApp[] {
+	return frontends(ctx)
+		.filter(({ host }) => host === 'server')
+		.map(({ app }) => app);
+}
+
+/** Whether anything runs on the team's own servers, and so needs a runner there. */
+function usesServer(ctx: Context): boolean {
+	return ctx.backends.length > 0 || serverFrontends(ctx).length > 0;
+}
+
+/**
+ * The GitHub variable that holds a server app's domain. The API and the first frontend share DOMAIN (the API
+ * answers /api there); any other frontend on the server gets its own.
+ */
+function domainVariable(ctx: Context, app: FrontendApp): string {
+	return serverFrontends(ctx).indexOf(app) <= 0 ? 'DOMAIN' : `${envName(app.name)}_DOMAIN`;
+}
+
+function envName(app: string): string {
+	return app.toUpperCase().replaceAll('-', '_');
+}
+
+/** Single-page apps read config.json at runtime and route in the browser; Astro sites are plain pages. */
+function isSpa(app: FrontendApp): boolean {
+	return app.framework === 'angular' || app.framework === 'react';
+}
+
+/** Where a frontend's build ends up, from the repository root. */
+function buildOutput(app: FrontendApp): string {
+	return app.framework === 'angular'
+		? `${app.name}/dist/${app.name}/browser`
+		: `${app.name}/dist`;
+}
+
+/** The Dockerfiles built on the servers, for CI to check before a promotion. */
+export function serverDockerfiles(ctx: Context): string[] {
+	if (!deploys(ctx.answers) || !usesServer(ctx)) {
+		return [];
+	}
+	return [...ctx.backends.slice(0, 1), ...serverFrontends(ctx)].map(
+		(app) => `${app.name}/Dockerfile`,
+	);
+}
+
 export function deploy(ctx: Context): void {
 	if (!deploys(ctx.answers)) {
 		return;
 	}
-	const api = ctx.backends[0]!;
+	const api = ctx.backends[0];
 	const { project } = ctx;
-	project.addFile(`${api.name}/Dockerfile`, dockerfile(ctx, api));
-	project.addFile('.dockerignore', dockerignore());
-	project.addFile('deploy/compose.yaml', compose(ctx, api));
-	project.addFile('deploy/proxy/compose.yaml', proxyCompose());
-	project.addFile('.github/workflows/deploy.yml', workflow(ctx, api));
+	if (api) {
+		project.addFile(`${api.name}/Dockerfile`, dockerfile(ctx, api));
+	}
+	for (const { app, host } of frontends(ctx)) {
+		if (host === 'server') {
+			project.addFile(`${app.name}/Dockerfile`, frontendDockerfile(ctx, app));
+			project.addFile(`${app.name}/Caddyfile`, caddyfile(app));
+		}
+		if (host === 'cloudflare') {
+			project.addFile(`${app.name}/wrangler.jsonc`, wranglerConfig(ctx, app));
+			if (api && isSpa(app)) {
+				project.addFile(`${app.name}/cloudflare/worker.js`, cloudflareWorker);
+			}
+		}
+	}
+	if (frontends(ctx).some(({ app }) => !isSpa(app))) {
+		project.addFile('deploy/env-file.mjs', envFileScript);
+	}
+	if (usesServer(ctx)) {
+		project.addFile('.dockerignore', dockerignore());
+		project.addFile('deploy/compose.yaml', compose(ctx));
+		project.addFile('deploy/proxy/compose.yaml', proxyCompose());
+	}
+	project.addFile('.github/workflows/deploy.yml', workflow(ctx));
+	project.addLines('.gitignore', ['', '# Deploying', '.vercel/', '.wrangler/']);
 }
 
 function dockerfile(ctx: Context, api: AspnetApp): string {
@@ -61,6 +133,116 @@ ${sqlite ? 'COPY --from=build --chown=app:app /data /data\n' : ''}EXPOSE 8080
 ENTRYPOINT ["dotnet", "${name}.dll"]
 `;
 }
+
+/** What the build image needs to run the project's package manager. npm comes with Node. */
+function packageManagerSetup(ctx: Context): string {
+	switch (ctx.pm.name) {
+		case 'pnpm':
+		case 'yarn':
+			return 'ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0\nRUN corepack enable\n';
+		case 'bun':
+			return `RUN npm install --global bun@${node.bun}\n`;
+		default:
+			return '';
+	}
+}
+
+function frontendDockerfile(ctx: Context, app: FrontendApp): string {
+	const build = ctx.pm.run(app, 'build');
+	const buildStep = isSpa(app)
+		? `RUN ${build}`
+		: `# The site's settings from team-secrets, as the .env file Astro reads while building.
+RUN --mount=type=secret,id=${app.name},required=false \\
+    node deploy/env-file.mjs /run/secrets/${app.name} ${app.name}/.env.production && ${build}`;
+	return `# Built from the repository root (deploy/compose.yaml sets the context): the workspace installs as a whole.
+FROM ${images.node} AS build
+${packageManagerSetup(ctx)}WORKDIR /src
+COPY . .
+RUN ${ctx.pm.ciInstall}
+${buildStep}
+
+# Only the built files are served; Node and the packages stay behind in the build stage.
+FROM ${images.caddy}
+COPY ${app.name}/Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /src/${buildOutput(app)} /srv
+`;
+}
+
+function caddyfile(app: FrontendApp): string {
+	const spa = isSpa(app);
+	return `# Serves the built ${spa ? 'app' : 'site'} on the server (deploy/compose.yaml). The proxy in front of it handles HTTPS.
+:80 {
+	root * /srv
+	encode zstd gzip
+	# Browsers check for a newer version each time (cheap: unchanged files answer 304), so a deploy shows up at once.
+	header Cache-Control no-cache
+${
+	spa
+		? `	# Paths the app routes itself, like /products/new, get the app.
+	try_files {path} /index.html
+	file_server
+`
+		: `	file_server
+	handle_errors 404 {
+		rewrite * /404.html
+		file_server
+	}
+`
+}}
+`;
+}
+
+function wranglerConfig(ctx: Context, app: FrontendApp): string {
+	const proxiesApi = Boolean(ctx.backends[0]) && isSpa(app);
+	const output = buildOutput(app).slice(app.name.length + 1);
+	const notFound = isSpa(app) ? 'single-page-application' : '404-page';
+	return `// Deploys the built ${isSpa(app) ? 'app' : 'site'} to Cloudflare Workers (.github/workflows/deploy.yml), as
+// ${ctx.answers.name}-${app.name}-<environment>. See docs/deploy.md.
+{
+	"name": "${ctx.answers.name}-${app.name}",
+	"compatibility_date": "${deployTools.cloudflareCompatibilityDate}",${
+		proxiesApi
+			? `
+	// Requests to /api go to the API on its server (worker.js); everything else is served from the build.
+	"main": "cloudflare/worker.js",`
+			: ''
+	}
+	"assets": {
+		"directory": "./${output}",
+		"not_found_handling": "${notFound}"${proxiesApi ? ',\n\t\t"run_worker_first": ["/api/*"]' : ''}
+	}
+}
+`;
+}
+
+const cloudflareWorker = `// Runs only for /api (wrangler.jsonc): passes the request on to the API on its server, so the app keeps
+// calling its own address and needs no CORS. API_URL is set by the deploy workflow.
+export default {
+	async fetch(request, env) {
+		const url = new URL(request.url);
+		return fetch(new Request(env.API_URL + url.pathname + url.search, request));
+	},
+};
+`;
+
+const envFileScript = `// Writes an app's secrets from team-secrets (JSON, as GitHub holds them) as a .env file, for builds that read
+// one: node deploy/env-file.mjs <json file, or - for stdin> <.env file>
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+
+const [from, to] = process.argv.slice(2);
+if (!from || !to) {
+	console.error('Usage: node deploy/env-file.mjs <json file | -> <.env file>');
+	process.exit(1);
+}
+if (from !== '-' && !existsSync(from)) {
+	process.exit(0);
+}
+const text = readFileSync(from === '-' ? 0 : from, 'utf8').trim();
+const values = text ? JSON.parse(text) : {};
+// JSON strings are valid double-quoted .env values, escapes included.
+const lines = Object.entries(values).map(([key, value]) => \`\${key}=\${JSON.stringify(String(value))}\`);
+writeFileSync(to, lines.length > 0 ? lines.join('\\n') + '\\n' : '');
+`;
 
 function dockerignore(): string {
 	return `# Only source goes into images: build output, packages and local secrets are made or fetched inside.
@@ -236,24 +418,40 @@ function databaseServices(ctx: Context): { services: string[]; volumes: string[]
 	return { services, volumes };
 }
 
-function compose(ctx: Context, api: AspnetApp): string {
-	const name = ctx.answers.name;
-	const router = `${name}-\${ENVIRONMENT}-${api.name}`;
-	const env = ['ASPNETCORE_ENVIRONMENT: ${ENVIRONMENT}', ...serverConnections(ctx)];
-	const { services, volumes } = databaseServices(ctx);
+/** Traefik labels that send a domain (and, for the API, only some paths) to a service. */
+function routeLabels(ctx: Context, service: string, rule: string, port: number): string {
+	const router = `${ctx.answers.name}-\${ENVIRONMENT}-${service}`;
+	return `    # A list, not a map: compose fills in \${ENVIRONMENT} only in values, and the router's name must differ
+    # between staging and production when they share a server.
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.${router}.rule=${rule}
+      - traefik.http.routers.${router}.entrypoints=websecure
+      - traefik.http.routers.${router}.tls.certresolver=letsencrypt
+      - traefik.http.services.${router}.loadbalancer.server.port=${port}`;
+}
+
+function apiServices(ctx: Context, api: AspnetApp): string {
 	const onServer = databaseOnServer(ctx);
 	const dependsOn = [
 		onServer && (ctx.sql === 'postgres' || ctx.sql === 'sqlserver') && 'db',
 		onServer && ctx.hasRedis && 'redis',
 	].filter((service): service is string => Boolean(service));
-	const waitFor = (extra: string[] = []) => {
-		const lines = [
-			...dependsOn.map((service) => `      ${service}:\n        condition: service_healthy`),
-			...extra,
-		];
-		return lines.length > 0 ? `\n    depends_on:\n${lines.join('\n')}` : '';
-	};
+	const waitFor =
+		dependsOn.length > 0
+			? `\n    depends_on:\n${dependsOn.map((service) => `      ${service}:\n        condition: service_healthy`).join('\n')}`
+			: '';
 	const sqliteVolume = ctx.sql === 'sqlite' ? '\n    volumes:\n      - data:/data' : '';
+	// The API answers /api on the domain of every frontend next to it, so they call it without CORS.
+	const hosts = [
+		'DOMAIN',
+		...serverFrontends(ctx)
+			.map((app) => domainVariable(ctx, app))
+			.filter((variable) => variable !== 'DOMAIN'),
+	]
+		.map((variable) => `Host(\`\${${variable}:?}\`)`)
+		.join(' || ');
+	const rule = `${hosts.includes('||') ? `(${hosts})` : hosts} && (PathPrefix(\`/api\`) || Path(\`/health\`))`;
 
 	const migrate = ctx.hasDatabase
 		? `
@@ -263,47 +461,76 @@ function compose(ctx: Context, api: AspnetApp): string {
     <<: *${api.name}
     entrypoint: ["./migrate"]
     restart: "no"
-    profiles: [migrate]${sqliteVolume}${waitFor()}
+    profiles: [migrate]${sqliteVolume}${waitFor}
 `
 		: '';
-	const apiWaits = waitFor();
+	return `${migrate}
+  ${api.name}:
+    <<: *${api.name}
+    restart: unless-stopped${sqliteVolume}${waitFor}
+    networks: [default, proxy]
+${routeLabels(ctx, api.name, rule, 8080)}`;
+}
 
-	return `# What runs on an environment's server. deploy.yml starts it there as ${name}-staging or ${name}-production,
-# behind the proxy in proxy/compose.yaml. See docs/deploy.md.
-name: ${name}-\${ENVIRONMENT:?}
-
-x-${api.name}: &${api.name}
+function apiAnchor(ctx: Context, api: AspnetApp): string {
+	const env = ['ASPNETCORE_ENVIRONMENT: ${ENVIRONMENT}', ...serverConnections(ctx)];
+	return `x-${api.name}: &${api.name}
   build:
     context: ..
     dockerfile: ${api.name}/Dockerfile
-  image: ${name}-${api.name}:\${ENVIRONMENT}
+  image: ${ctx.answers.name}-${api.name}:\${ENVIRONMENT}
   environment:
 ${env.map((line) => `    ${line}`).join('\n')}
   # The API's secrets from team-secrets, as /run/secrets/${api.name}; Program.cs reads it.
   secrets: [${api.name}]
 
-services:${migrate}
-  ${api.name}:
-    <<: *${api.name}
-    restart: unless-stopped${sqliteVolume}${apiWaits}
-    networks: [default, proxy]
-    # A list, not a map: compose fills in \${ENVIRONMENT} only in values, and the router's name must differ
-    # between staging and production when they share a server.
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.${router}.rule=Host(\`\${DOMAIN:?}\`) && (PathPrefix(\`/api\`) || Path(\`/health\`))
-      - traefik.http.routers.${router}.entrypoints=websecure
-      - traefik.http.routers.${router}.tls.certresolver=letsencrypt
-      - traefik.http.services.${router}.loadbalancer.server.port=8080
-${services.length > 0 ? `\n${services.join('\n\n')}\n` : ''}
+`;
+}
+
+function frontendService(ctx: Context, app: FrontendApp): string {
+	const spa = isSpa(app);
+	const buildSecret = spa
+		? ''
+		: `\n      # The site's settings, for the build (the Dockerfile writes them as .env).\n      secrets: [${app.name}]`;
+	const runtimeSecret = spa
+		? `
+    # The app's settings from team-secrets, served as /config.json: the image is the same for every environment.
+    secrets:
+      - source: ${app.name}
+        target: /srv/config.json`
+		: '';
+	return `
+  ${app.name}:
+    build:
+      context: ..
+      dockerfile: ${app.name}/Dockerfile${buildSecret}
+    image: ${ctx.answers.name}-${app.name}:\${ENVIRONMENT}
+    restart: unless-stopped${runtimeSecret}
+    networks: [proxy]
+${routeLabels(ctx, app.name, `Host(\`\${${domainVariable(ctx, app)}:?}\`)`, 80)}`;
+}
+
+function compose(ctx: Context): string {
+	const name = ctx.answers.name;
+	const api = ctx.backends[0];
+	const sites = serverFrontends(ctx);
+	const { services, volumes } = api ? databaseServices(ctx) : { services: [], volumes: [] };
+	const secrets = [...(api ? [api.name] : []), ...sites.map((app) => app.name)];
+
+	return `# What runs on an environment's server. deploy.yml starts it there as ${name}-staging or ${name}-production,
+# behind the proxy in proxy/compose.yaml. See docs/deploy.md.
+name: ${name}-\${ENVIRONMENT:?}
+
+${api ? apiAnchor(ctx, api) : ''}services:${api ? apiServices(ctx, api) : ''}
+${sites.map((app) => frontendService(ctx, app)).join('\n')}${services.length > 0 ? `\n${services.join('\n\n')}\n` : ''}
 networks:
-  # Shared with the proxy and every other project on the server; only the API joins it.
+  # Shared with the proxy and every other project on the server; only what it routes to joins it.
   proxy:
     external: true
 
+# Each app's secrets, as GitHub hands them to the deploy (geek secrets push).
 secrets:
-  ${api.name}:
-    environment: ${secretName(api.name)}
+${secrets.map((app) => `  ${app}:\n    environment: ${secretName(app)}`).join('\n')}
 ${volumes.length > 0 ? `\nvolumes:\n${volumes.join('\n')}\n` : ''}`;
 }
 
@@ -365,23 +592,244 @@ function passwordEnv(ctx: Context): string[] {
 	);
 }
 
-function workflow(ctx: Context, api: AspnetApp): string {
-	const branches = deployBranches(ctx);
+/** A shell step that fails with one clear message listing every setting the environment lacks. */
+function checkSettings(required: string[]): string {
+	return `      - name: Check the environment's settings
+        run: |
+          missing=""
+${required.map((line) => `          ${line}`).join('\n')}
+          if [ -n "$missing" ]; then
+            printf "::error::The $ENVIRONMENT environment on GitHub is missing:%b\\nSee docs/deploy.md.\\n" "$missing"
+            exit 1
+          fi`;
+}
+
+function requireVariable(name: string, what: string): string {
+	return `[ -n "$${name}" ] || missing="$missing\\n- ${what}"`;
+}
+
+function serverJob(ctx: Context): string {
+	const api = ctx.backends[0];
+	const sites = serverFrontends(ctx);
 	const passwords = passwordEnv(ctx);
+	const domains = [
+		'DOMAIN',
+		...sites.map((app) => domainVariable(ctx, app)).filter((variable) => variable !== 'DOMAIN'),
+	];
+	const secretApps = [...(api ? [api.name] : []), ...sites.map((app) => app.name)];
 	const required = [
-		`[ -n "$DOMAIN" ] || missing="$missing\\n- the variable DOMAIN: the site's address, like ${ctx.answers.name}.example.com"`,
-		`[ -n "$${secretName(api.name)}" ] || missing="$missing\\n- ${secretName(api.name)}: run  just secrets-push $ENVIRONMENT"`,
+		...domains.map((variable) =>
+			requireVariable(
+				variable,
+				`the variable ${variable}: ${variable === 'DOMAIN' ? "the site's address" : 'an address'}, like ${ctx.answers.name}.example.com`,
+			),
+		),
+		...secretApps
+			.filter((app) => app === api?.name || isSpa(sites.find((site) => site.name === app)!))
+			.map((app) =>
+				requireVariable(
+					secretName(app),
+					`${secretName(app)}: run  just secrets-push $ENVIRONMENT`,
+				),
+			),
 		...(passwords.length > 0
 			? [
-					'[ -n "$COMPOSE_SECRETS" ] || missing="$missing\\n- COMPOSE_SECRETS (the database passwords): run  just secrets-push $ENVIRONMENT"',
+					requireVariable(
+						'COMPOSE_SECRETS',
+						'COMPOSE_SECRETS (the database passwords): run  just secrets-push $ENVIRONMENT',
+					),
 				]
 			: []),
 	];
+	const env = [
+		'ENVIRONMENT: ${{ github.ref_name }}',
+		...domains.map((variable) => `${variable}: \${{ vars.${variable} }}`),
+		...secretApps.map((app) => `${secretName(app)}: \${{ secrets.${secretName(app)} }}`),
+		...(passwords.length > 0
+			? [
+					'COMPOSE_SECRETS: ${{ secrets.COMPOSE_SECRETS }}',
+					...passwords.map((line) => line.trim()),
+				]
+			: []),
+	];
+	const what = [
+		api && (ctx.hasDatabase && databaseOnServer(ctx) ? 'API and database' : 'API'),
+		...sites.map((app) => `${app.name}/`),
+	].filter(Boolean);
+	return `
+  server:
+    name: ${what.join(', ')} on the server
+    runs-on:
+      - self-hosted
+      - ${runnerLabel(ctx, '${{ github.ref_name }}')}
+    environment:
+      name: \${{ github.ref_name }}
+      url: https://\${{ vars.DOMAIN }}
+    timeout-minutes: 30
+    env:
+${env.map((line) => `      ${line}`).join('\n')}
+    steps:
+${checkSettings(required)}
+      - uses: ${actions.checkout}
+      - name: Build
+        run: docker compose --file deploy/compose.yaml build${
+			ctx.hasDatabase && api
+				? `
+      - name: Migrate
+        # Before anything running is replaced: if this fails, the deploy stops and the site stays as it was.
+        run: docker compose --file deploy/compose.yaml run --rm migrate`
+				: ''
+		}
+      - name: Start
+        run: docker compose --file deploy/compose.yaml up --detach --wait --remove-orphans
+      - name: Check it answers
+        # Retries while a first certificate is issued.
+        run: curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors "https://$DOMAIN/${api ? 'health' : ''}"
+      - name: Clean up
+        if: always()
+        # Old images and build cache would fill the disk; what's running is kept.
+        run: |
+          docker image prune --force
+          docker builder prune --force --filter until=168h
+`;
+}
+
+/** Puts the app's settings where its build reads them: config.json for an app, a .env file for a site. */
+function settingsStep(app: FrontendApp): string {
+	const secret = secretName(app.name);
+	return isSpa(app)
+		? `      - name: Settings
+        run: printf '%s' "$${secret}" > ${app.name}/public/config.json`
+		: `      - name: Settings
+        run: node deploy/env-file.mjs - ${app.name}/.env.production <<< "$${secret}"`;
+}
+
+function vercelJob(ctx: Context, app: FrontendApp): string {
+	const vercel = (command: string) =>
+		ctx.pm.dlx(`vercel@${deployTools.vercel} ${command} --token "$VERCEL_TOKEN"`);
+	const api = ctx.backends[0];
+	const proxiesApi = Boolean(api) && isSpa(app);
+	const projectVariable = `${envName(app.name)}_VERCEL_PROJECT_ID`;
+	// Rewrites apply only when no file matches, so the built files are served first.
+	const rewrites = [
+		proxiesApi && '{ "source": "/api/:path*", "destination": "$API_URL/api/:path*" }',
+		isSpa(app) && '{ "source": "/(.*)", "destination": "/index.html" }',
+	].filter(Boolean);
+	return `
+  ${app.name}:
+    name: ${app.name}/ on Vercel
+    runs-on: ubuntu-latest
+    environment:
+      name: \${{ github.ref_name }}
+    timeout-minutes: 20
+    env:
+      ENVIRONMENT: \${{ github.ref_name }}
+      ${secretName(app.name)}: \${{ secrets.${secretName(app.name)} }}
+      VERCEL_TOKEN: \${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: \${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: \${{ vars.${projectVariable} }}${proxiesApi ? `\n      API_URL: \${{ vars.DOMAIN && format('https://{0}', vars.DOMAIN) || '' }}` : ''}
+    steps:
+${checkSettings([
+	requireVariable(
+		'VERCEL_TOKEN',
+		'the secret VERCEL_TOKEN: a token from vercel.com/account/tokens',
+	),
+	requireVariable('VERCEL_ORG_ID', "the variable VERCEL_ORG_ID: your Vercel team's ID"),
+	requireVariable(
+		'VERCEL_PROJECT_ID',
+		`the variable ${projectVariable}: the ID of this environment's Vercel project`,
+	),
+	...(isSpa(app)
+		? [
+				requireVariable(
+					secretName(app.name),
+					`${secretName(app.name)}: run  just secrets-push $ENVIRONMENT`,
+				),
+			]
+		: []),
+	...(proxiesApi
+		? [requireVariable('API_URL', "the variable DOMAIN: the API server's address")]
+		: []),
+])}
+${setupSteps(ctx, '      ', true)}
+${settingsStep(app)}
+      # Vercel's documented way to deploy from CI: its CLI builds with the project's settings, then uploads.
+      - run: ${vercel('pull --yes --environment=production')}${
+			rewrites.length > 0
+				? `
+      - name: Routes
+        # ${proxiesApi ? '/api goes to the API on your server, so the app calls its own address and needs no CORS. ' : ''}Paths the app routes itself get the app.
+        run: |
+          cat > ${app.name}/vercel.json <<EOF
+          { "rewrites": [${rewrites.join(', ')}] }
+          EOF`
+				: ''
+		}
+      - run: ${vercel('build --prod')}
+      - run: ${vercel('deploy --prebuilt --prod')}
+`;
+}
+
+function cloudflareJob(ctx: Context, app: FrontendApp): string {
+	const proxiesApi = Boolean(ctx.backends[0]) && isSpa(app);
+	return `
+  ${app.name}:
+    name: ${app.name}/ on Cloudflare
+    runs-on: ubuntu-latest
+    environment:
+      name: \${{ github.ref_name }}
+    timeout-minutes: 20
+    env:
+      ENVIRONMENT: \${{ github.ref_name }}
+      ${secretName(app.name)}: \${{ secrets.${secretName(app.name)} }}
+      CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: \${{ vars.CLOUDFLARE_ACCOUNT_ID }}${proxiesApi ? `\n      API_URL: \${{ vars.DOMAIN && format('https://{0}', vars.DOMAIN) || '' }}` : ''}
+    steps:
+${checkSettings([
+	requireVariable(
+		'CLOUDFLARE_API_TOKEN',
+		'the secret CLOUDFLARE_API_TOKEN: a token with the "Edit Cloudflare Workers" template',
+	),
+	requireVariable('CLOUDFLARE_ACCOUNT_ID', 'the variable CLOUDFLARE_ACCOUNT_ID'),
+	...(isSpa(app)
+		? [
+				requireVariable(
+					secretName(app.name),
+					`${secretName(app.name)}: run  just secrets-push $ENVIRONMENT`,
+				),
+			]
+		: []),
+	...(proxiesApi
+		? [requireVariable('API_URL', "the variable DOMAIN: the API server's address")]
+		: []),
+])}
+${setupSteps(ctx, '      ', true)}
+${settingsStep(app)}
+      - run: ${ctx.pm.run(app, 'build')}
+      - run: ${ctx.pm.dlx(`wrangler@${deployTools.wrangler} deploy --config ${app.name}/wrangler.jsonc --name ${ctx.answers.name}-${app.name}-$ENVIRONMENT${proxiesApi ? ' --var API_URL:$API_URL' : ''}`)}
+`;
+}
+
+function workflow(ctx: Context): string {
+	const branches = deployBranches(ctx);
+	const jobs = [
+		usesServer(ctx) && serverJob(ctx),
+		...frontends(ctx).map(({ app, host }) =>
+			host === 'vercel'
+				? vercelJob(ctx, app)
+				: host === 'cloudflare'
+					? cloudflareJob(ctx, app)
+					: '',
+		),
+	].filter(Boolean);
+	const how = usesServer(ctx)
+		? `# Each environment's server runs a GitHub runner labelled ${runnerLabel(ctx, '<environment>')}, which builds and
+# starts what runs there: no image registry, nothing stored on GitHub. `
+		: '# ';
 	return `name: Deploy
 
-# Promotions into ${branches.join(' and ')} deploy them. Each environment's server runs a GitHub runner labelled
-# ${runnerLabel(ctx, '<environment>')}, which builds and starts everything right there: no image registry, nothing
-# stored on GitHub. Setting up a server: docs/deploy.md.
+# Promotions into ${branches.join(' and ')} deploy them.
+${how}Setting up: docs/deploy.md.
 on:
   push:
     branches: [${branches.join(', ')}]
@@ -396,51 +844,7 @@ concurrency:
 permissions:
   contents: read
 
-jobs:
-  server:
-    name: ${ctx.hasDatabase && databaseOnServer(ctx) ? 'API and database' : 'API'}
-    runs-on:
-      - self-hosted
-      - ${runnerLabel(ctx, '${{ github.ref_name }}')}
-    environment:
-      name: \${{ github.ref_name }}
-      url: https://\${{ vars.DOMAIN }}
-    timeout-minutes: 30
-    env:
-      ENVIRONMENT: \${{ github.ref_name }}
-      DOMAIN: \${{ vars.DOMAIN }}
-      ${secretName(api.name)}: \${{ secrets.${secretName(api.name)} }}${passwords.length > 0 ? `\n      COMPOSE_SECRETS: \${{ secrets.COMPOSE_SECRETS }}\n${passwords.map((line) => line.slice(4)).join('\n')}` : ''}
-    steps:
-      - name: Check the environment's settings
-        run: |
-          missing=""
-${required.map((line) => `          ${line}`).join('\n')}
-          if [ -n "$missing" ]; then
-            printf "::error::The $ENVIRONMENT environment on GitHub is missing:%b\\nSee docs/deploy.md.\\n" "$missing"
-            exit 1
-          fi
-      - uses: ${actions.checkout}
-      - name: Build
-        run: docker compose --file deploy/compose.yaml build${
-			ctx.hasDatabase
-				? `
-      - name: Migrate
-        # Before anything running is replaced: if this fails, the deploy stops and the site stays as it was.
-        run: docker compose --file deploy/compose.yaml run --rm migrate`
-				: ''
-		}
-      - name: Start
-        run: docker compose --file deploy/compose.yaml up --detach --wait --remove-orphans
-      - name: Check it answers
-        # Retries while a first certificate is issued.
-        run: curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors "https://$DOMAIN/health"
-      - name: Clean up
-        if: always()
-        # Old images and build cache would fill the disk; what's running is kept.
-        run: |
-          docker image prune --force
-          docker builder prune --force --filter until=168h
-`;
+jobs:${jobs.join('')}`;
 }
 
 function backupDocs(ctx: Context, environment: string): string {
@@ -477,55 +881,50 @@ docker start ${name}-${environment}-${ctx.backends[0]!.name}-1
 `;
 }
 
-export function deployDoc(ctx: Context): {
-	file: string;
-	title: string;
-	summary: string;
-	body: string;
-} {
+function serverDocs(ctx: Context, staging: string, production: string): string {
 	const name = ctx.answers.name;
-	const api = ctx.backends[0]!;
-	const [staging = 'staging', production = 'production'] = deployBranches(ctx);
-	const onServer = databaseOnServer(ctx) && ctx.hasDatabase;
-	const secretsToEdit = [
-		`just secrets-edit ${api.name} ${staging}`,
-		...(passwordEnv(ctx).length > 0 ? [`just secrets-edit compose ${staging}`] : []),
-	];
-	const managedNote =
-		ctx.hasDatabase && !databaseOnServer(ctx)
-			? `\nThe database is managed elsewhere: put its connection string in the API's secrets as
-\`ConnectionStrings.Default\`. Migrations run against it on every deploy, before the new API starts.${ctx.hasRedis ? ' Redis too: `ConnectionStrings.Redis`.' : ''}\n`
-			: '';
-	return {
-		file: 'deploy.md',
-		title: 'Deploying',
-		summary: `how ${staging} and ${production} get deployed, and setting up a server`,
-		body: `
-Merging into \`${staging}\` or \`${production}\` deploys it, usually with \`just promote ${staging}\`. The
-[Deploy workflow](../.github/workflows/deploy.yml) runs on a GitHub runner installed on that environment's
-server, which builds the images and starts them right there:
+	const api = ctx.backends[0];
+	const onServer = Boolean(api) && databaseOnServer(ctx) && ctx.hasDatabase;
+	const rows = [
+		api && `| \`${api.name}\` | the API, on \`https://<DOMAIN>/api\` (and \`/health\`) |`,
+		api &&
+			ctx.hasDatabase &&
+			'| `migrate` | applies new migrations before anything else changes, then exits |',
+		onServer && ctx.sql !== 'sqlite' && '| `db` | the database, in a volume |',
+		onServer && ctx.sql === 'sqlite' && '| | the SQLite file, in the `data` volume |',
+		onServer && '| `backup` | a backup every 24 hours ([below](#backups)) |',
+		api &&
+			databaseOnServer(ctx) &&
+			ctx.hasRedis &&
+			'| `redis` | the cache, empty after a restart |',
+		...serverFrontends(ctx).map(
+			(app) =>
+				`| \`${app.name}\` | the built ${isSpa(app) ? 'app' : 'site'}, served by Caddy on \`https://<${domainVariable(ctx, app)}>\` |`,
+		),
+	].filter(Boolean);
+	return `
+## On your server
 
-\`\`\`
-just promote ${staging} ──▶ GitHub ──▶ runner on the ${staging} server ──▶ docker compose up
-\`\`\`
-
-Nothing is stored in an image registry, and the secrets go from GitHub straight into the containers: they're
-never written into the checkout or a file you'd have to protect.
-
-## What runs on the server
-
-[\`deploy/compose.yaml\`](../deploy/compose.yaml), once per environment, as \`${name}-${staging}\` and
-\`${name}-${production}\`:
+[\`deploy/compose.yaml\`](../deploy/compose.yaml) runs once per environment, as \`${name}-${staging}\` and
+\`${name}-${production}\`. The environment's GitHub runner builds the images and starts them right there:
+nothing goes through an image registry, and the secrets go from GitHub straight into the containers.
 
 | Service | |
 |---|---|
-| \`${api.name}\` | the API, on \`https://<DOMAIN>/api\` (and \`/health\`) |${ctx.hasDatabase ? '\n| `migrate` | applies new migrations before anything else changes, then exits |' : ''}${onServer && ctx.sql !== 'sqlite' ? '\n| `db` | the database, in a volume |' : ''}${onServer && ctx.sql === 'sqlite' ? '\n| | the SQLite file, in the `data` volume |' : ''}${onServer ? '\n| `backup` | a backup every 24 hours (below) |' : ''}${onServer && ctx.hasRedis ? '\n| `redis` | the cache, empty after a restart |' : ''}
+${rows.join('\n')}
 
 In front of all projects on a server runs one proxy, [Traefik](https://traefik.io) from
 [\`deploy/proxy/compose.yaml\`](../deploy/proxy/compose.yaml). It sends each domain to its app and gets the HTTPS
-certificates from Let's Encrypt.
-${managedNote}
-## Setting up a server
+certificates from Let's Encrypt.${
+		api && ctx.hasDatabase && !databaseOnServer(ctx)
+			? `
+
+The database is managed elsewhere: put its connection string in the API's secrets as
+\`ConnectionStrings.Default\`. Migrations run against it on every deploy, before the new API starts.${ctx.hasRedis ? ' Redis too: `ConnectionStrings.Redis`.' : ''}`
+			: ''
+	}
+
+### Setting up a server
 
 Once per server. Staging and production can share one, and so can many projects.
 
@@ -543,23 +942,125 @@ Once per server. Staging and production can share one, and so can many projects.
 
    Keep the repository private: a runner runs whatever a workflow tells it to, and on a public repository
    anyone can open a pull request.
+`;
+}
 
+function platformDocs(ctx: Context): string {
+	const vercel = frontends(ctx).filter(({ host }) => host === 'vercel');
+	const cloudflare = frontends(ctx).filter(({ host }) => host === 'cloudflare');
+	const api = ctx.backends[0];
+	const parts: string[] = [];
+	if (vercel.length > 0) {
+		parts.push(`
+## On Vercel
+
+${vercel.map(({ app }) => `\`${app.name}/\``).join(', ')}: GitHub Actions builds ${vercel.length > 1 ? 'them' : 'it'} with Vercel's CLI and uploads the result, so Vercel
+doesn't need access to the repository.${api ? ' Requests to `/api` are passed on to the API on your server: the app calls its own address and needs no CORS.' : ''}
+
+Once, on Vercel: create a token (**Account Settings → Tokens**) and note your team's ID (**Team Settings →
+General**). Per environment, create a project for each app, e.g. \`${ctx.answers.name}-${vercel[0]!.app.name}-staging\`, with its
+**Root Directory** set to the app's folder (\`${vercel[0]!.app.name}\`), and add your domain to it.
+`);
+	}
+	if (cloudflare.length > 0) {
+		parts.push(`
+## On Cloudflare
+
+${cloudflare.map(({ app }) => `\`${app.name}/\``).join(', ')}: GitHub Actions builds ${cloudflare.length > 1 ? 'them' : 'it'} and deploys ${cloudflare.length > 1 ? 'each' : 'it'} as a Worker with static assets
+(\`wrangler.jsonc\` in the app), named \`${ctx.answers.name}-<app>-<environment>\`.${api && cloudflare.some(({ app }) => isSpa(app)) ? ' A few lines in `cloudflare/worker.js` pass requests to `/api` on to the API on your server, so the app calls its own address and needs no CORS.' : ''}
+
+Once, on Cloudflare: create an API token with the **Edit Cloudflare Workers** template and note your account ID
+(on the Workers overview page). After the first deploy, add your domain to the Worker under **Settings → Domains
+& Routes**.
+`);
+	}
+	return parts.join('');
+}
+
+function environmentSettings(ctx: Context, staging: string): string {
+	const api = ctx.backends[0];
+	const variables: string[] = [];
+	const secrets: string[] = [];
+	if (usesServer(ctx)) {
+		variables.push(
+			`\`DOMAIN\`: the address${serverFrontends(ctx).length > 0 && api ? ' of the site and the API' : ''}, without https://, like \`${staging}.${ctx.answers.name}.example.com\``,
+		);
+		for (const app of serverFrontends(ctx)) {
+			const variable = domainVariable(ctx, app);
+			if (variable !== 'DOMAIN') {
+				variables.push(`\`${variable}\`: the address of \`${app.name}/\``);
+			}
+		}
+	}
+	if (frontends(ctx).some(({ host }) => host === 'vercel')) {
+		variables.push("`VERCEL_ORG_ID`: your Vercel team's ID");
+		for (const { app } of frontends(ctx).filter(({ host }) => host === 'vercel')) {
+			variables.push(
+				`\`${envName(app.name)}_VERCEL_PROJECT_ID\`: the ID of the ${staging} project for \`${app.name}/\` (its **Settings**)`,
+			);
+		}
+		secrets.push('`VERCEL_TOKEN`');
+	}
+	if (frontends(ctx).some(({ host }) => host === 'cloudflare')) {
+		variables.push('`CLOUDFLARE_ACCOUNT_ID`');
+		secrets.push('`CLOUDFLARE_API_TOKEN`');
+	}
+	const edits = [
+		...deployedApps(ctx.answers).map((app) => `just secrets-edit ${app.name} ${staging}`),
+		...(passwordEnv(ctx).length > 0 ? [`just secrets-edit compose ${staging}`] : []),
+	];
+	return `
 ## Setting up an environment
 
 Once per environment, here for ${staging}:
 
 1. The secrets, opened with the same keys as dev. Passwords are filled in with new random values; fill in the rest.
    \`\`\`sh
-${secretsToEdit.map((line) => `   ${line}`).join('\n')}
+${edits.map((line) => `   ${line}`).join('\n')}
    just secrets-push ${staging}
    \`\`\`
    \`secrets-push\` also creates the environment on GitHub. ([More on secrets](secrets.md).)
-2. On GitHub, **Settings → Environments → ${staging} → Environment variables**: add \`DOMAIN\`, the site's address
-   without https://, like \`${staging}.${name}.example.com\`.
+2. On GitHub, **Settings → Environments → ${staging}**. Environment variables:
+${variables.map((line) => `   - ${line}`).join('\n')}${secrets.length > 0 ? `\n\n   Environment secrets: ${secrets.join(', ')}.` : ''}
 3. \`just promote ${staging}\`, and watch it in the Actions tab.
 
 If something's missing, the deploy's first step says what.
+`;
+}
 
+export function deployDoc(ctx: Context): {
+	file: string;
+	title: string;
+	summary: string;
+	body: string;
+} {
+	const name = ctx.answers.name;
+	const api = ctx.backends[0];
+	const [staging = 'staging', production = 'production'] = deployBranches(ctx);
+	const where = [
+		...(api ? [`| \`${api.name}/\` | your server |`] : []),
+		...frontends(ctx).map(
+			({ app, host }) =>
+				`| \`${app.name}/\` | ${{ server: 'your server', vercel: 'Vercel', cloudflare: 'Cloudflare' }[host]} |`,
+		),
+	];
+	const serverRows = usesServer(ctx)
+		? `| Read the logs | on the server: \`docker logs -f ${name}-${staging}-${api?.name ?? serverFrontends(ctx)[0]!.name}-1\` |
+| See what runs | on the server: \`docker compose -p ${name}-${staging} ps\` |
+`
+		: '';
+	return {
+		file: 'deploy.md',
+		title: 'Deploying',
+		summary: `how ${staging} and ${production} get deployed, and setting things up`,
+		body: `
+Merging into \`${staging}\` or \`${production}\` deploys it, usually with \`just promote ${staging}\`, through the
+[Deploy workflow](../.github/workflows/deploy.yml):
+
+| App | Runs on |
+|---|---|
+${where.join('\n')}
+${usesServer(ctx) ? serverDocs(ctx, staging, production) : ''}${platformDocs(ctx)}${environmentSettings(ctx, staging)}
 ## Day to day
 
 | You want to | Do |
@@ -567,11 +1068,13 @@ If something's missing, the deploy's first step says what.
 | Deploy | \`just promote ${staging}\`, later \`just promote ${production}\` |
 | Use changed secrets | \`just secrets-push ${staging}\`, then in the Actions tab: Deploy → **Run workflow** on \`${staging}\` |
 | Roll back | re-run an earlier successful Deploy run: it deploys the code of that run |
-| Read the logs | on the server: \`docker logs -f ${name}-${staging}-${api.name}-1\` |
-| See what runs | on the server: \`docker compose -p ${name}-${staging} ps\` |
-
+${serverRows}${
+			api
+				? `
 A deploy replaces the API container, so it's unreachable for a few seconds. Migrations run first: if they fail,
 the deploy stops and the running version stays.
-${backupDocs(ctx, production)}`,
+`
+				: ''
+		}${api ? backupDocs(ctx, production) : ''}`,
 	};
 }

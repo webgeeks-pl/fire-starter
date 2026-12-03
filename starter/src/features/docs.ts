@@ -1,5 +1,5 @@
 import type { Context } from '../context.ts';
-import { deployDoc } from './deploy.ts';
+import { deployDoc, serverDockerfiles } from './deploy.ts';
 import { hasExample } from './frontend.ts';
 import { type AstroApp, databaseLabels, deploys, type NextApp, type ReactApp } from '../model.ts';
 
@@ -883,8 +883,8 @@ GitHub Actions runs on every pull request${ctx.answers.extras.tests && ctx.front
 - **check**: \`just check\`, the same command you run locally. If it passes on your machine, it passes here.${ctx.answers.extras.tests && ctx.frontends.length > 0 ? '\n- **e2e**: the Playwright tests in Chromium. On failure, the report is attached to the run.' : ''}
 
 Changes that only touch \`docs/\` or Markdown skip CI.${
-			deploys(ctx.answers)
-				? '\n\nPromotions to staging and production also build the [deploy](deploy.md) image (**image**), so a broken\n`Dockerfile` shows up here rather than on the server.'
+			serverDockerfiles(ctx).length > 0
+				? '\n\nPromotions to staging and production also build the [deploy](deploy.md) images (**image**), so a broken\n`Dockerfile` shows up here rather than on the server.'
 				: ''
 		}
 

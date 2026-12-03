@@ -19,7 +19,10 @@ import {
 	type SqlDatabase,
 	databaseHostingLabels,
 	databaseLabels,
+	deployedApps,
 	deploys,
+	frontendHost,
+	frontendHostLabels,
 	type Hosting,
 	sqlDatabaseOf,
 	packageManagerLabels,
@@ -499,7 +502,11 @@ function canBeManaged(answers: Answers): boolean {
 }
 
 function describeDeploy(answers: Answers): string {
-	const parts = ['API on your servers'];
+	const parts = deployedApps(answers).map((app) =>
+		app.kind === 'backend'
+			? `${app.name} on your server`
+			: `${app.name} on ${frontendHostLabels[frontendHost(answers, app)]}`,
+	);
 	if (sqlDatabaseOf(answers.databases)) {
 		const where = canBeManaged(answers) ? answers.hosting.database : 'server';
 		parts.push(`database ${databaseHostingLabels[where]}`);
@@ -508,8 +515,34 @@ function describeDeploy(answers: Answers): string {
 }
 
 async function askHosting(answers: Answers, initial: Hosting): Promise<Hosting> {
-	if (!deploys(answers) || !canBeManaged(answers)) {
+	if (!deploys(answers)) {
 		return initial;
+	}
+	const frontends: Hosting['frontends'] = {};
+	for (const app of deployedApps(answers)) {
+		if (app.kind !== 'frontend') {
+			continue;
+		}
+		frontends[app.name] = await ask(
+			p.select({
+				message: `Where should ${app.name}/ run in staging and production?`,
+				initialValue: frontendHost(answers, app),
+				options: [
+					{
+						value: 'server' as const,
+						label: 'Your server',
+						hint: answers.apps.some((other) => other.kind === 'backend')
+							? 'next to the API, on the same domain'
+							: 'through a GitHub runner on it',
+					},
+					{ value: 'vercel' as const, label: 'Vercel' },
+					{ value: 'cloudflare' as const, label: 'Cloudflare', hint: 'Workers' },
+				],
+			}),
+		);
+	}
+	if (!canBeManaged(answers)) {
+		return { ...initial, frontends };
 	}
 	const database = await ask(
 		p.select({
@@ -529,7 +562,7 @@ async function askHosting(answers: Answers, initial: Hosting): Promise<Hosting> 
 			],
 		}),
 	);
-	return { ...initial, database };
+	return { database, frontends };
 }
 
 async function askGitHub(
@@ -581,7 +614,7 @@ export function defaultAnswers(name: string, env: FlowEnvironment): Answers {
 		databases: ['postgres'],
 		auth: 'none',
 		extras: { ...defaultExtras },
-		hosting: { database: 'server' },
+		hosting: { database: 'server', frontends: {} },
 		packageManager: 'pnpm',
 		branches: [...defaultBranches],
 		github: {
