@@ -686,6 +686,9 @@ describe('deploying frontends', () => {
 		expect(steps).toContain('vercel@');
 		expect(steps).toContain('vercel@68.5.0 deploy --prebuilt --prod');
 		expect(steps).toContain('$API_URL/api/:path*');
+		// Angular builds one folder deeper than Vercel's Angular preset looks.
+		expect(steps).toContain('\\"outputDirectory\\": \\"dist/web/browser\\"');
+		expect(steps).toContain('--cwd web');
 		expect(jobs.web.env.VERCEL_PROJECT_ID).toBe('${{ vars.WEB_VERCEL_PROJECT_ID }}');
 	});
 
@@ -734,7 +737,7 @@ describe('deploying frontends', () => {
 		const files = generate(variants['next on vercel']!).render();
 		const steps = JSON.stringify(workflow(files).jobs.shop.steps);
 		expect(steps).toContain('node deploy/vercel-env.mjs <<< \\"$SHOP_SECRETS\\" | xargs -0');
-		expect(steps).not.toContain('vercel.json');
+		expect(steps).toContain('{ \\"framework\\": \\"nextjs\\" }');
 		expect(files.get('shop/next.config.ts')).not.toContain('standalone');
 	});
 

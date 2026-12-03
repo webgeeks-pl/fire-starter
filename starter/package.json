@@ -12,7 +12,7 @@
 	"bugs": "https://github.com/webgeeks-pl/fire-starter/issues",
 	"type": "module",
 	"bin": {
-		"create-starter": "./dist/index.js"
+		"create-starter": "dist/index.js"
 	},
 	"files": [
 		"dist",

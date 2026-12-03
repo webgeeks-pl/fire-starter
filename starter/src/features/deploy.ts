@@ -849,8 +849,11 @@ function settingsStep(app: FrontendApp): string {
 }
 
 function vercelJob(ctx: Context, app: FrontendApp): string {
+	// Run from the app's folder, so the Vercel project needs no Root Directory setting.
 	const vercel = (command: string) =>
-		ctx.pm.dlx(`vercel@${deployTools.vercel} ${command} --token "$VERCEL_TOKEN"`);
+		ctx.pm.dlx(
+			`vercel@${deployTools.vercel} ${command} --cwd ${app.name} --token "$VERCEL_TOKEN"`,
+		);
 	const api = ctx.backends[0];
 	// Next.js passes /api on itself (next.config.ts), so it only needs to know where the API is.
 	const proxiesApi = Boolean(api) && (isSpa(app) || isNext(app));
@@ -861,6 +864,12 @@ function vercelJob(ctx: Context, app: FrontendApp): string {
 			isSpa(app) &&
 			'{ "source": "/api/:path*", "destination": "$API_URL/api/:path*" }',
 		isSpa(app) && '{ "source": "/(.*)", "destination": "/index.html" }',
+	].filter(Boolean);
+	// The build settings travel with the deploy, so whatever the Vercel project was created with doesn't matter.
+	const settings = [
+		`"framework": "${{ angular: 'angular', react: 'vite', next: 'nextjs', astro: 'astro' }[app.framework]}"`,
+		!isNext(app) && `"outputDirectory": "${buildOutput(app).slice(app.name.length + 1)}"`,
+		rewrites.length > 0 && `"rewrites": [${rewrites.join(', ')}]`,
 	].filter(Boolean);
 	return `
   ${app.name}:
@@ -899,18 +908,18 @@ ${checkSettings([
 		: []),
 ])}
 ${setupSteps(ctx, '      ', true)}${settingsStep(app) ? `\n${settingsStep(app)}` : ''}
-      # Vercel's documented way to deploy from CI: its CLI builds with the project's settings, then uploads.
-      - run: ${vercel('pull --yes --environment=production')}${
-			rewrites.length > 0
+      # Vercel's documented way to deploy from CI: its CLI builds, then uploads the result.
+      - run: ${vercel('pull --yes --environment=production')}
+      - name: Build settings${
+			isSpa(app)
 				? `
-      - name: Routes
-        # ${proxiesApi ? '/api goes to the API on your server, so the app calls its own address and needs no CORS. ' : ''}Paths the app routes itself get the app.
-        run: |
-          cat > ${app.name}/vercel.json <<EOF
-          { "rewrites": [${rewrites.join(', ')}] }
-          EOF`
+        # ${proxiesApi ? '/api goes to the API on your server, so the app calls its own address and needs no CORS. ' : ''}Paths the app routes itself get the app.`
 				: ''
 		}
+        run: |
+          cat > ${app.name}/vercel.json <<EOF
+          { ${settings.join(', ')} }
+          EOF
       - run: ${vercel('build --prod')}${
 			isNext(app)
 				? `
@@ -1111,8 +1120,12 @@ ${vercel.map(({ app }) => `\`${app.name}/\``).join(', ')}: GitHub Actions builds
 doesn't need access to the repository.${api ? ' Requests to `/api` are passed on to the API on your server: the app calls its own address and needs no CORS.' : ''}${vercel.some(({ app }) => isNext(app)) ? " A Next.js app gets its secrets from team-secrets as the deployment's environment variables." : ''}
 
 Once, on Vercel: create a token (**Account Settings → Tokens**) and note your team's ID (**Team Settings →
-General**). Per environment, create a project for each app, e.g. \`${ctx.answers.name}-${vercel[0]!.app.name}-staging\`, with its
-**Root Directory** set to the app's folder (\`${vercel[0]!.app.name}\`), and add your domain to it.
+General**). Per environment, create a project for each app, named e.g. \`${ctx.answers.name}-${vercel[0]!.app.name}-staging\`:
+\`\`\`sh
+${ctx.pm.dlx(`vercel@${deployTools.vercel} project add ${ctx.answers.name}-${vercel[0]!.app.name}-staging`)}
+\`\`\`
+Its build settings come with each deploy, so there's nothing to set up in it. Add your domain to it under
+**Settings → Domains**.
 `);
 	}
 	if (cloudflare.length > 0) {
