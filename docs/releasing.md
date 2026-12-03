@@ -4,10 +4,14 @@
 
 1. Bump `version` in `starter/package.json`.
 2. Generate and check the main variants (see [How it works](how-it-works.md#testing)).
-3. Tag and push: `git tag starter-v0.2.0 && git push origin starter-v0.2.0`.
+3. Commit and push the bump, then tag and push: `git tag starter-v0.2.0 && git push origin starter-v0.2.0`.
+4. Approve it: when the workflow finishes, the version waits on npmjs.com under the package's staged versions.
+   Approve it there with your passkey, or run `npm stage list` and `npm stage approve <id>`.
 
-The release workflow checks that the tag matches the package version, tests, and publishes to npm with provenance.
-It signs in with npm trusted publishing, so no npm token is stored anywhere.
+The release workflow checks that the tag matches the package version, tests, and stages the release on npm with
+provenance. It signs in with npm trusted publishing, so no npm token is stored anywhere. It can only stage: nothing
+reaches users until a maintainer approves it with 2FA, so a leaked GitHub token or a bad workflow change can't
+publish a version on its own.
 
 ### The very first publish
 
@@ -19,7 +23,8 @@ cd starter && npm publish --access public
 ```
 
 Then on npmjs.com, open the package's Settings → Trusted Publisher, choose GitHub Actions, and enter
-`webgeeks-pl`, `fire-starter` and `release-starter.yml`. Every later version goes through the workflow.
+`webgeeks-pl`, `fire-starter` and `release-starter.yml`, with no environment. Keep the permission at
+**npm stage publish**, the default. Every later version goes through the workflow.
 
 ## geek
 

@@ -2,6 +2,7 @@ name: Release starter
 
 # Push a tag like starter-v0.1.0 matching starter/package.json. npm trusted publishing authenticates this workflow,
 # so there's no npm token to store or leak, and every version carries provenance linking it to its commit.
+# It only stages the release: a maintainer approves it with 2FA, so a leaked GitHub token can't publish anything.
 on:
   push:
     tags: ['starter-v*']
@@ -27,6 +28,6 @@ jobs:
         run: test "${GITHUB_REF_NAME#starter-v}" = "$(node -p "require('./starter/package.json').version")"
       - run: pnpm --filter @webgeeks-pl/create-starter typecheck
       - run: pnpm --filter @webgeeks-pl/create-starter test
-      - name: Publish
+      - name: Stage the release
         working-directory: starter
-        run: npm publish --access public --provenance
+        run: npm stage publish --access public --provenance
