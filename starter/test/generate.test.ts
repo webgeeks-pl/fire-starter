@@ -606,7 +606,6 @@ describe('deploying', () => {
 		expect(workflow.jobs.server.env.POSTGRES_PASSWORD).toContain('COMPOSE_SECRETS');
 		// Migrations run before anything is replaced, so a failure leaves the running version alone.
 		expect(workflow.jobs.server.steps.map((step: { name?: string }) => step.name)).toEqual([
-			"Check the environment's settings",
 			undefined,
 			'Build',
 			'Migrate',
@@ -614,6 +613,27 @@ describe('deploying', () => {
 			'Check it answers',
 			'Clean up',
 		]);
+	});
+
+	it("skips the server for an environment that isn't set up, instead of waiting a day for its runner", () => {
+		const jobs = parseYaml(server.get('.github/workflows/deploy.yml')!).jobs;
+		expect(jobs.settings['runs-on']).toBe('ubuntu-latest');
+		expect(jobs.settings.steps[0].run).toContain('if [ -z "$DOMAIN" ]; then');
+		expect(jobs.server.needs).toBe('settings');
+		expect(jobs.server.if).toBe("needs.settings.outputs.ready == 'true'");
+		expect(jobs.server.steps.at(-1).run).toContain(
+			'docker builder prune --force --max-used-space 10gb',
+		);
+	});
+
+	it('uses the Postgres user and database from the secrets, if set', () => {
+		const files = compose(server);
+		expect(files.services.db.environment.POSTGRES_USER).toBe('${POSTGRES_USER:-postgres}');
+		expect(files.services.api.environment.ConnectionStrings__Default).toContain(
+			'Username=${POSTGRES_USER:-postgres}',
+		);
+		const jobs = parseYaml(server.get('.github/workflows/deploy.yml')!).jobs;
+		expect(jobs.server.env.POSTGRES_DB).toContain('COMPOSE_SECRETS');
 	});
 
 	it('leaves a managed database out', () => {
@@ -654,13 +674,13 @@ describe('deploying frontends', () => {
 			'COPY --from=build /src/web/dist/web/browser /srv',
 		);
 		expect(files.get('web/Caddyfile')).toContain('try_files {path} /index.html');
-		expect(Object.keys(workflow(files).jobs)).toEqual(['server']);
+		expect(Object.keys(workflow(files).jobs)).toEqual(['settings', 'server']);
 	});
 
 	it('deploys to Vercel from GitHub Actions, passing /api on to the server', () => {
 		const files = generate(variants['web on vercel']!).render();
 		const jobs = workflow(files).jobs;
-		expect(Object.keys(jobs)).toEqual(['server', 'web']);
+		expect(Object.keys(jobs)).toEqual(['settings', 'server', 'web']);
 		expect(compose(files).services.web).toBeUndefined();
 		const steps = JSON.stringify(jobs.web.steps);
 		expect(steps).toContain('vercel@');

@@ -352,7 +352,7 @@ function serverConnections(ctx: Context): string[] {
 		if (ctx.sql === 'postgres') {
 			// The runtime image has no Kerberos, and Npgsql logs an error each time it looks for it.
 			lines.push(
-				`ConnectionStrings__Default: Host=db;Database=${snake};Username=postgres;Password=\${POSTGRES_PASSWORD:?};GSS Encryption Mode=Disable`,
+				`ConnectionStrings__Default: Host=db;Database=\${POSTGRES_DB:-${snake}};Username=\${POSTGRES_USER:-postgres};Password=\${POSTGRES_PASSWORD:?};GSS Encryption Mode=Disable`,
 			);
 		}
 		if (ctx.sql === 'sqlserver') {
@@ -383,13 +383,15 @@ function databaseServices(ctx: Context): { services: string[]; volumes: string[]
 		services.push(`  db:
     image: ${images.postgres}
     restart: unless-stopped
+    # Postgres creates the user and the database on its first start only: changing them later changes nothing.
     environment:
+      POSTGRES_USER: \${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:?}
-      POSTGRES_DB: ${snake}
+      POSTGRES_DB: \${POSTGRES_DB:-${snake}}
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d ${snake}"]
+      test: ["CMD-SHELL", "pg_isready -U $\${POSTGRES_USER} -d $\${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -400,9 +402,9 @@ function databaseServices(ctx: Context): { services: string[]; volumes: string[]
     restart: unless-stopped
     environment:
       PGHOST: db
-      PGUSER: postgres
+      PGUSER: \${POSTGRES_USER:-postgres}
       PGPASSWORD: \${POSTGRES_PASSWORD:?}
-      PGDATABASE: ${snake}
+      PGDATABASE: \${POSTGRES_DB:-${snake}}
     volumes:
       - backups:/backups
     entrypoint:
@@ -685,12 +687,15 @@ export function secretName(app: string): string {
 }
 
 /** Passwords the services on the server need, from the compose secrets in team-secrets. */
-function passwordEnv(ctx: Context): string[] {
+/** The compose secrets the deploy reads: the passwords, and Postgres's user and database where they're set. */
+function composeEnv(ctx: Context): string[] {
 	if (!databaseOnServer(ctx)) {
 		return [];
 	}
 	const keys = [
+		ctx.sql === 'postgres' && 'POSTGRES_USER',
 		ctx.sql === 'postgres' && 'POSTGRES_PASSWORD',
+		ctx.sql === 'postgres' && 'POSTGRES_DB',
 		ctx.sql === 'sqlserver' && 'MSSQL_SA_PASSWORD',
 		ctx.hasRedis && 'REDIS_PASSWORD',
 	].filter((key): key is string => Boolean(key));
@@ -718,19 +723,21 @@ function requireVariable(name: string, what: string): string {
 function serverJob(ctx: Context): string {
 	const api = ctx.backends[0];
 	const sites = serverFrontends(ctx);
-	const passwords = passwordEnv(ctx);
+	const composeSecrets = composeEnv(ctx);
 	const domains = [
 		'DOMAIN',
 		...sites.map((app) => domainVariable(ctx, app)).filter((variable) => variable !== 'DOMAIN'),
 	];
 	const secretApps = [...(api ? [api.name] : []), ...sites.map((app) => app.name)];
 	const required = [
-		...domains.map((variable) =>
-			requireVariable(
-				variable,
-				`the variable ${variable}: ${variable === 'DOMAIN' ? "the site's address" : 'an address'}, like ${ctx.answers.name}.example.com`,
+		...domains
+			.filter((variable) => variable !== 'DOMAIN')
+			.map((variable) =>
+				requireVariable(
+					variable,
+					`the variable ${variable}: ${variable === 'DOMAIN' ? "the site's address" : 'an address'}, like ${ctx.answers.name}.example.com`,
+				),
 			),
-		),
 		...secretApps
 			.filter((app) => sites.find((site) => site.name === app)?.framework !== 'astro')
 			.map((app) =>
@@ -739,7 +746,7 @@ function serverJob(ctx: Context): string {
 					`${secretName(app)}: run  just secrets-push $ENVIRONMENT`,
 				),
 			),
-		...(passwords.length > 0
+		...(composeSecrets.length > 0
 			? [
 					requireVariable(
 						'COMPOSE_SECRETS',
@@ -748,24 +755,51 @@ function serverJob(ctx: Context): string {
 				]
 			: []),
 	];
-	const env = [
+	const settingsEnv = [
 		'ENVIRONMENT: ${{ github.ref_name }}',
 		...domains.map((variable) => `${variable}: \${{ vars.${variable} }}`),
 		...secretApps.map((app) => `${secretName(app)}: \${{ secrets.${secretName(app)} }}`),
-		...(passwords.length > 0
-			? [
-					'COMPOSE_SECRETS: ${{ secrets.COMPOSE_SECRETS }}',
-					...passwords.map((line) => line.trim()),
-				]
-			: []),
+		...(composeSecrets.length > 0 ? ['COMPOSE_SECRETS: ${{ secrets.COMPOSE_SECRETS }}'] : []),
 	];
+	const env = [...settingsEnv, ...composeSecrets.map((line) => line.trim())];
 	const what = [
 		api && (ctx.hasDatabase && databaseOnServer(ctx) ? 'API and database' : 'API'),
 		...sites.map((app) => `${app.name}/`),
 	].filter(Boolean);
 	return `
+  # On GitHub's runners, so an environment that isn't set up yet is skipped right away: the server job would
+  # otherwise wait a day for a runner that doesn't exist yet.
+  settings:
+    name: Server settings
+    runs-on: ubuntu-latest
+    environment:
+      name: \${{ github.ref_name }}
+    timeout-minutes: 5
+    outputs:
+      ready: \${{ steps.check.outputs.ready }}
+    env:
+${settingsEnv.map((line) => `      ${line}`).join('\n')}
+    steps:
+      - name: Check the environment's settings
+        id: check
+        run: |
+          if [ -z "$DOMAIN" ]; then
+            echo "::notice::$ENVIRONMENT isn't set up for a server yet (no DOMAIN variable), so nothing was deployed there. See docs/deploy.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          missing=""
+${required.map((line) => `          ${line}`).join('\n')}
+          if [ -n "$missing" ]; then
+            printf "::error::The $ENVIRONMENT environment on GitHub is missing:%b\\nSee docs/deploy.md.\\n" "$missing"
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
   server:
     name: ${what.join(', ')} on the server
+    needs: settings
+    if: needs.settings.outputs.ready == 'true'
     runs-on:
       - self-hosted
       - ${runnerLabel(ctx, '${{ github.ref_name }}')}
@@ -776,7 +810,6 @@ function serverJob(ctx: Context): string {
     env:
 ${env.map((line) => `      ${line}`).join('\n')}
     steps:
-${checkSettings(required)}
       - uses: ${actions.checkout}
       - name: Build
         run: docker compose --file deploy/compose.yaml build${
@@ -794,10 +827,11 @@ ${checkSettings(required)}
         run: curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors "https://$DOMAIN/${api ? 'health' : ''}"
       - name: Clean up
         if: always()
-        # Old images and build cache would fill the disk; what's running is kept.
+        # Old images and build cache would fill the disk; what's running is kept. The cache makes the next deploy
+        # quicker, and every project on the server shares it, so it's capped as a whole: the oldest goes first.
         run: |
           docker image prune --force
-          docker builder prune --force --filter until=168h
+          docker builder prune --force --max-used-space 10gb
 `;
 }
 
@@ -1126,7 +1160,7 @@ function environmentSettings(ctx: Context, staging: string): string {
 	}
 	const edits = [
 		...ctx.answers.apps.map((app) => `just secrets-edit ${app.name} ${staging}`),
-		...(passwordEnv(ctx).length > 0 ? [`just secrets-edit compose ${staging}`] : []),
+		...(composeEnv(ctx).length > 0 ? [`just secrets-edit compose ${staging}`] : []),
 	];
 	return `
 ## Setting up an environment
@@ -1143,7 +1177,7 @@ ${edits.map((line) => `   ${line}`).join('\n')}
 ${variables.map((line) => `   - ${line}`).join('\n')}${secrets.length > 0 ? `\n\n   Environment secrets: ${secrets.join(', ')}.` : ''}
 3. \`just promote ${staging}\`, and watch it in the Actions tab.
 
-If something's missing, the deploy's first step says what.
+If something's missing, the deploy's first step says what.${usesServer(ctx) ? ' Until an environment has its `DOMAIN`, deploys leave the server out, with a note in the run saying so.' : ''}
 `;
 }
 
