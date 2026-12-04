@@ -4,6 +4,7 @@ import type { Recipe } from '../project.ts';
 const groupOrder = [
 	'setup',
 	'run',
+	'wordpress',
 	'db',
 	'migrations',
 	'secrets',
@@ -74,6 +75,13 @@ function addCommonRecipes(ctx: Context): void {
 
 	const install = [
 		...(ctx.hasJs ? [ctx.pm.install] : []),
+		...(ctx.wordpress
+			? ['docker compose run --rm tools composer install --no-interaction --no-progress']
+			: []),
+		// Elsewhere the first JS install or .NET build switches them on; a WordPress site may have neither.
+		...(ctx.wordpress && !ctx.hasJs && ctx.answers.extras.hooks
+			? ['git config core.hooksPath .githooks']
+			: []),
 		...(ctx.hasDatabase && ctx.hasCsharp ? ['dotnet tool restore'] : []),
 		...(ctx.hasCsharp ? [`dotnet restore ${ctx.csharp.solution}`] : []),
 		// Never fails: someone without access to team-skills can still work, just without the skills.
@@ -82,8 +90,10 @@ function addCommonRecipes(ctx: Context): void {
 	add({
 		group: 'setup',
 		name: 'setup',
-		deps: 'install secrets-sync',
-		doc: 'Install everything and pull secrets (first run on a new machine)',
+		deps: ctx.wordpress ? 'install secrets-sync wp-setup' : 'install secrets-sync',
+		doc: ctx.wordpress
+			? 'Install everything, pull secrets and set up the local site (first run on a new machine)'
+			: 'Install everything and pull secrets (first run on a new machine)',
 		lines: ['@echo "Ready. Start everything with: just dev"'],
 	});
 	add({ group: 'setup', name: 'install', doc: 'Install packages and tools', lines: install });
@@ -196,8 +206,15 @@ function addCommonRecipes(ctx: Context): void {
 	const outdated = [
 		...(ctx.hasCsharp ? [`-dotnet list ${ctx.csharp.solution} package --outdated`] : []),
 		...(ctx.hasJs ? [`-${ctx.pm.outdated}`] : []),
+		...(ctx.wordpress
+			? [
+					'-docker compose run --rm tools composer outdated --direct',
+					'-docker compose run --rm cli wp plugin list --update=available',
+				]
+			: []),
 	];
 	const audit = [
+		...(ctx.wordpress ? ['-docker compose run --rm tools composer audit'] : []),
 		...(ctx.hasCsharp
 			? [`-dotnet list ${ctx.csharp.solution} package --vulnerable --include-transitive`]
 			: []),

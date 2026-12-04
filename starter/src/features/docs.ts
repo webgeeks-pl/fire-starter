@@ -1,5 +1,7 @@
 import type { Context } from '../context.ts';
 import { deployDoc, serverDockerfiles } from './deploy.ts';
+import { wordpressDeployDoc } from './wordpress-deploy.ts';
+import { wordpressDoc } from './wordpress-docs.ts';
 import { hasExample } from './frontend.ts';
 import {
 	appDir,
@@ -22,9 +24,11 @@ export function docs(ctx: Context): void {
 		ctx.contract && contract(ctx),
 		(ctx.hasDatabase || ctx.hasRedis) && database(ctx),
 		ctx.auth !== 'none' && auth(ctx),
+		ctx.wordpress && wordpressDoc(ctx, ctx.wordpress),
 		ctx.answers.extras.tests && testing(ctx),
 		gitWorkflow(ctx),
-		deploys(ctx.answers) && deployDoc(ctx),
+		deploys(ctx.answers) &&
+			(ctx.wordpress ? wordpressDeployDoc(ctx, ctx.wordpress) : deployDoc(ctx)),
 		ctx.answers.extras.ci && ci(ctx),
 	].filter((page): page is Doc => Boolean(page));
 
@@ -71,9 +75,12 @@ function gettingStarted(ctx: Context): Doc {
 		);
 	}
 	const web = ctx.frontends[0];
-	const open = web
-		? `\n\nOpen http://localhost:${ctx.ports.get(web.name)}. Change some code and watch it reload.`
-		: '';
+	const open = ctx.wordpress
+		? `\n\nOpen http://localhost:${ctx.ports.get(ctx.wordpress.name)}. wp-admin is at /wp-admin: user \`admin\`, and the password
+is \`WP_ADMIN_PASSWORD\` in \`.env\`. [How the site is put together](wordpress.md).`
+		: web
+			? `\n\nOpen http://localhost:${ctx.ports.get(web.name)}. Change some code and watch it reload.`
+			: '';
 
 	return {
 		file: 'getting-started.md',
@@ -100,7 +107,7 @@ you can read every secret the project needs. [How secrets work](secrets.md).
 ## 3. Install and run
 
 \`\`\`sh
-just setup    # packages, tools and secrets
+just setup    # packages, tools and secrets${ctx.wordpress ? ', then WordPress and its plugins in Docker' : ''}
 just dev      # everything at once; Ctrl+C stops it
 \`\`\`${open}
 
@@ -133,7 +140,13 @@ function dailyWork(ctx: Context): Doc {
 				? ', except Docker services such as the database, which keep running'
 				: '') +
 			' |',
-		...ctx.answers.apps.map((app) => `| \`just ${app.name}\` | Start only ${app.name} |`),
+		...(ctx.wordpress
+			? [
+					'| `just wp …` | Any WP-CLI command on the local site, like `just wp plugin list` |',
+					`| \`just wp-setup\` | Install what \`${appDir(ctx.wordpress)}/site.json\` lists and is missing |`,
+					'| `just wp-reset` | Delete the local site and set it up again |',
+				]
+			: ctx.answers.apps.map((app) => `| \`just ${app.name}\` | Start only ${app.name} |`)),
 		'| `just check` | Everything CI checks, before you open a pull request |',
 		'| `just fmt` | Format all code |',
 		'| `just secrets-sync` | Pull secrets after a teammate changed them |',
@@ -171,13 +184,12 @@ Every command starts with \`just\`, and \`just\` alone lists them all, grouped. 
 |---|---|
 ${rows.join('\n')}
 
-The \`package.json\` scripts (\`${ctx.pm.runHere('dev')}\`, \`${ctx.pm.runHere('build')}\`, \`${ctx.pm.runHere('test')}\`) do the same thing, for habit's sake.
-
+${ctx.hasJs ? `The \`package.json\` scripts (\`${ctx.pm.runHere('dev')}\`, \`${ctx.pm.runHere('build')}\`, \`${ctx.pm.runHere('test')}\`) do the same thing, for habit's sake.\n` : ''}
 ## Editors
 
 - **VS Code**: open the folder and accept the recommended extensions. Ctrl+Shift+B runs \`just dev\`; the Run panel
   has browser debugging${ctx.hasCsharp ? ' and attaching to the API' : ''}.
-- **Rider**: the run configurations in \`.run/\` show up automatically.
+- **${ctx.wordpress ? 'PhpStorm' : 'Rider'}**: the run configurations in \`.run/\` show up automatically.
 
 ## Before you commit
 
@@ -467,6 +479,11 @@ function secretDestinations(ctx: Context): string[] {
 	}
 	if (ctx.hasCompose) {
 		lines.push('- Docker: `.env`, ignored by git.');
+	}
+	if (ctx.wordpress && deploys(ctx.answers)) {
+		lines.push(
+			`- ${ctx.wordpress.name}: nowhere. It only holds staging's and production's SSH access, for [deploys](deploy.md).`,
+		);
 	}
 	return lines;
 }
@@ -979,10 +996,34 @@ must be changed.
 `,
 		},
 	];
+	if (ctx.wordpress) {
+		list.push({
+			slug: 'wordpress-only-our-code',
+			text: `# ${list.length + 1}. Only our own code of the WordPress site is in git
+
+${date} · Accepted
+
+## Context
+
+WordPress and its plugins update themselves from wp-admin, and the client keeps the site running after us,
+updates included. Managing them with Composer would make every update a developer's job.
+
+## Decision
+
+Git holds our theme, our plugin and the list of plugins the site uses (\`site.json\`). WordPress, the plugins and
+the content live on each site and are managed in its wp-admin. Deploys copy only our theme and plugin.
+
+## Consequences
+
+The client can update and add plugins without us. Sites can drift apart (another plugin version, a plugin only
+production has), so check staging matches production before testing something there.
+`,
+		});
+	}
 	if (ctx.contract) {
 		list.push({
 			slug: 'contract-from-csharp',
-			text: `# 4. The API contract comes from the C# code
+			text: `# ${list.length + 1}. The API contract comes from the C# code
 
 ${date} · Accepted
 

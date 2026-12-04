@@ -87,7 +87,8 @@ export function serverDockerfiles(ctx: Context): string[] {
 }
 
 export function deploy(ctx: Context): void {
-	if (!deploys(ctx.answers)) {
+	// WordPress goes to PHP hosting instead: wordpress-deploy.ts.
+	if (!deploys(ctx.answers) || ctx.wordpress) {
 		return;
 	}
 	const api = ctx.backends[0];

@@ -69,6 +69,9 @@ export function root(ctx: Context): void {
 				'**/.astro/',
 				'**/bin/',
 				'**/obj/',
+				...(ctx.wordpress ? ['**/build/', 'vendor/'] : []),
+				// Copied from team-skills by geek and formatted there; Prettier doesn't read the .gitignore geek leaves.
+				...(ctx.answers.skills ? ['.claude/skills/', '.agents/skills/'] : []),
 				// Written by geek secrets sync on each machine, and ignored by git.
 				'**/public/config.json',
 				...(ctx.contract
@@ -110,7 +113,11 @@ function addPackageJson(ctx: Context): void {
 		devDependencies,
 	});
 
-	const packages = [...ctx.frontends.map(appDir), ...(ctx.contract ? ['libs/*'] : [])];
+	const packages = [
+		...ctx.frontends.map(appDir),
+		...(ctx.wordpress?.options.react ? [`${appDir(ctx.wordpress)}/plugin`] : []),
+		...(ctx.contract ? ['libs/*'] : []),
+	];
 	if (ctx.pm.name !== 'pnpm') {
 		project.mergeJson('package.json', { workspaces: packages });
 	}
@@ -158,6 +165,14 @@ function allowBuilds(ctx: Context): Record<string, boolean> {
 	}
 	if (frameworks.has('next') || frameworks.has('astro')) {
 		builds['sharp'] = false;
+	}
+	if (ctx.wordpress?.options.react) {
+		// @wordpress/scripts: core-js's scripts only print a funding message.
+		Object.assign(builds, {
+			'@parcel/watcher': false,
+			'core-js': false,
+			'core-js-pure': false,
+		});
 	}
 	return builds;
 }
@@ -258,12 +273,12 @@ function readme(ctx: Context): string {
 				: `Node 24.15+ and ${ctx.pm.name} (${ctx.pm.setupHint})`,
 		);
 	}
-	if (ctx.hasDatabase) {
+	if (ctx.hasDatabase || ctx.wordpress) {
 		needs.push('Docker');
 	}
 	needs.push('[just](https://just.systems)');
 
-	const web = ctx.frontends[0];
+	const web = ctx.frontends[0] ?? ctx.wordpress;
 	const devLine = web
 		? `just dev                  # then open http://localhost:${ctx.ports.get(web.name)}`
 		: 'just dev';

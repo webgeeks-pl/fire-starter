@@ -2,7 +2,8 @@ import type { Context } from '../context.ts';
 import { images } from '../versions.ts';
 
 export function database(ctx: Context): void {
-	if (!ctx.hasCompose) {
+	// WordPress's database comes with the site (wordpress.ts).
+	if (!ctx.hasCompose || ctx.wordpress) {
 		return;
 	}
 	const { project } = ctx;

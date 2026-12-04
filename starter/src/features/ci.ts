@@ -138,6 +138,11 @@ export function setupSteps(ctx: Context, indent: string, frontendOnly = false): 
 		}
 		steps.push(`- run: ${ctx.pm.ciInstall}`);
 	}
+	if (ctx.wordpress && !frontendOnly) {
+		steps.push(
+			'- run: docker compose run --rm tools composer install --no-interaction --no-progress',
+		);
+	}
 	if (dotnet) {
 		steps.push(
 			ctx.hasDatabase
@@ -243,6 +248,17 @@ function vulnerabilityWorkflow(ctx: Context): string {
             echo '### .NET'
             if grep -q 'has the following vulnerable packages' dotnet.txt; then
               echo '\`\`\`'; grep -E '^\\s+[>|]|has the following' dotnet.txt; echo '\`\`\`'
+              found=1
+            else
+              echo 'Nothing found.'
+            fi
+          } >> report.md`);
+	}
+	if (ctx.wordpress) {
+		scans.push(`          {
+            echo '### PHP tools'
+            if ! docker compose run --rm -T tools composer audit > php.txt 2>&1; then
+              echo '\`\`\`'; head -c 50000 php.txt; echo '\`\`\`'
               found=1
             else
               echo 'Nothing found.'

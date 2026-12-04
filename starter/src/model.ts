@@ -63,7 +63,40 @@ export type AspnetApp = {
 	options: AspnetOptions;
 };
 
-export type App = FrontendApp | AspnetApp;
+export type WordpressFeature =
+	| 'payments'
+	| 'shipping'
+	| 'invoices'
+	| 'omnibus'
+	| 'cookies'
+	| 'seo'
+	| 'forms'
+	| 'analytics'
+	| 'english';
+
+export type WordpressOptions = {
+	/** WooCommerce, and the shop features with it. */
+	shop: boolean;
+	features: WordpressFeature[];
+	/** React in our plugin, built with WordPress's own tooling, for interactive parts like a product configurator. */
+	react: boolean;
+	/** The wordpress.org theme our child theme builds on. */
+	parentTheme: string;
+};
+
+// WordPress renders the pages itself, so a WordPress project is that one app.
+export type WordpressApp = {
+	kind: 'site';
+	framework: 'wordpress';
+	name: string;
+	options: WordpressOptions;
+};
+
+export type App = FrontendApp | AspnetApp | WordpressApp;
+
+export function wordpressOf(answers: { apps: App[] }): WordpressApp | undefined {
+	return answers.apps.find((app): app is WordpressApp => app.kind === 'site');
+}
 
 /** Where an app lives in the generated repository. */
 export function appDir(app: { name: string }): string {
@@ -176,7 +209,7 @@ export type SkillCategory = {
 /** team-skills' catalog at the commit new projects start from. */
 export type SkillsCatalog = { repoUrl: string; commit: string; categories: SkillCategory[] };
 
-/** What a catalog's `for` can match: each frontend framework, frontend, aspnet, database and e2e. */
+/** What a catalog's `for` can match: each frontend framework, frontend, aspnet, database, e2e, wordpress and woocommerce. */
 export function skillTags(answers: Answers): Set<string> {
 	const tags = new Set<string>();
 	const frontends = answers.apps.filter((app): app is FrontendApp => app.kind === 'frontend');
@@ -193,6 +226,16 @@ export function skillTags(answers: Answers): Set<string> {
 	}
 	if (answers.extras.tests && frontends.length > 0) {
 		tags.add('e2e');
+	}
+	const wordpress = wordpressOf(answers);
+	if (wordpress) {
+		tags.add('wordpress');
+		if (wordpress.options.shop) {
+			tags.add('woocommerce');
+		}
+		if (wordpress.options.react) {
+			tags.add('react');
+		}
 	}
 	return tags;
 }

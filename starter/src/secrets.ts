@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { spaAuthConfig } from './auth.ts';
-import { type Answers, sqlDatabaseOf } from './model.ts';
+import { type Answers, sqlDatabaseOf, wordpressOf } from './model.ts';
+import { deploySecretKeys } from './features/wordpress-deploy.ts';
 import { toSnakeCase } from './naming.ts';
 
 // Hex only: it survives every quoting context (connection strings, .env, YAML) without escaping.
@@ -22,6 +23,9 @@ function nextSecrets(answers: Answers, hasBackend: boolean): Record<string, unkn
 	}
 	return {};
 }
+
+/** geek's target type for secrets only deploys use: pushed to GitHub, never synced onto machines. */
+export const DEPLOY_TARGET = 'deploy';
 
 /** First dev secrets for a new project, per team-secrets target. Random, so no two projects share a password. */
 // Same shape as appsettings.json, so a value moves between the two without renaming.
@@ -62,12 +66,28 @@ export function seedSecrets(answers: Answers): Record<string, Record<string, unk
 	if (answers.auth === 'oidc' && hasBackend) {
 		compose['KEYCLOAK_ADMIN_PASSWORD'] = randomPassword();
 	}
+	const wordpress = wordpressOf(answers);
+	if (wordpress) {
+		// The database's two names for one password: MariaDB creates the user with it, WordPress logs in with it.
+		const password = randomPassword();
+		Object.assign(compose, {
+			MARIADB_PASSWORD: password,
+			MARIADB_ROOT_PASSWORD: randomPassword(),
+			WORDPRESS_DB_PASSWORD: password,
+			WP_ADMIN_PASSWORD: randomPassword(),
+		});
+	}
 	if (Object.keys(compose).length > 0) {
 		seeds['compose'] = compose;
 	}
 
 	for (const app of answers.apps) {
-		if (app.kind === 'backend') {
+		if (app.kind === 'site') {
+			// Only the keys: they become each environment's file, where geek makes its SSH key (docs/deploy.md).
+			if (answers.extras.deploy) {
+				seeds[app.name] = Object.fromEntries(deploySecretKeys.map((key) => [key, '']));
+			}
+		} else if (app.kind === 'backend') {
 			seeds[app.name] = {
 				...(Object.keys(connectionStrings).length > 0
 					? { ConnectionStrings: connectionStrings }

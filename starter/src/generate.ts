@@ -15,6 +15,8 @@ import { geek } from './features/geek.ts';
 import { hooks } from './features/hooks.ts';
 import { just } from './features/just.ts';
 import { root } from './features/root.ts';
+import { wordpress } from './features/wordpress.ts';
+import { wordpressDeploy } from './features/wordpress-deploy.ts';
 import type { Answers } from './model.ts';
 import type { Project } from './project.ts';
 import { argv } from './package-manager.ts';
@@ -23,6 +25,7 @@ import { argv } from './package-manager.ts';
 // the others registered, so they run last.
 const features = [
 	root,
+	wordpress,
 	aspnet,
 	database,
 	contract,
@@ -33,6 +36,7 @@ const features = [
 	hooks,
 	ci,
 	deploy,
+	wordpressDeploy,
 	editors,
 	geek,
 	ai,

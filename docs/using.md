@@ -15,20 +15,27 @@ and GitHub. The summary at the end lets you edit any answer before anything is c
 
 ## What it can make
 
-|          | Choices                                                                                                                                                                                                              |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Frontend | Angular (Tailwind with or without Spartan UI, CSS or SCSS) · React with Vite or Next.js (Tailwind with or without shadcn/ui, or CSS)                                                                                 |
-| Website  | Astro, with content from Sveltia CMS, Pages CMS, Sanity or plain Markdown (Tailwind with or without daisyUI, or CSS)                                                                                                 |
-| Backend  | ASP.NET (controllers or minimal APIs; Scalar or Swagger UI)                                                                                                                                                          |
-| Database | PostgreSQL, SQL Server or SQLite, plus Redis as a cache                                                                                                                                                              |
-| Sign-in  | OpenID Connect (with Keycloak in Docker locally) or Supabase, for Angular, React and Next.js with an API                                                                                                             |
-| Packages | pnpm, npm, Yarn or Bun for the JavaScript apps (Node runs them either way)                                                                                                                                           |
-| Deploy   | Staging and production: the API on your own servers through a GitHub runner on each, with the database there (backed up) or managed; each frontend there too, or on Vercel or Cloudflare (Next.js: server or Vercel) |
+|           | Choices                                                                                                                                                                                                              |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Frontend  | Angular (Tailwind with or without Spartan UI, CSS or SCSS) · React with Vite or Next.js (Tailwind with or without shadcn/ui, or CSS)                                                                                 |
+| Website   | Astro, with content from Sveltia CMS, Pages CMS, Sanity or plain Markdown (Tailwind with or without daisyUI, or CSS)                                                                                                 |
+| Backend   | ASP.NET (controllers or minimal APIs; Scalar or Swagger UI)                                                                                                                                                          |
+| WordPress | A site or WooCommerce shop: our child theme and plugin, free plugins for Polish shops (Przelewy24, Furgonetka, Omnibus, cookies, SEO…), and React blocks if you want them                                            |
+| Database  | PostgreSQL, SQL Server or SQLite, plus Redis as a cache                                                                                                                                                              |
+| Sign-in   | OpenID Connect (with Keycloak in Docker locally) or Supabase, for Angular, React and Next.js with an API                                                                                                             |
+| Packages  | pnpm, npm, Yarn or Bun for the JavaScript apps (Node runs them either way)                                                                                                                                           |
+| Deploy    | Staging and production: the API on your own servers through a GitHub runner on each, with the database there (backed up) or managed; each frontend there too, or on Vercel or Cloudflare (Next.js: server or Vercel) |
 
 A frontend and a backend together get a typed API contract between them. The example is a small
 Products feature on both sides; it needs a backend with a database, so without one the apps start clean.
 With sign-in, anyone can see the products and signed-in users can change them.
 An Astro site gets its content from the CMS instead of the API, and its example is a small blog.
+
+WordPress is offered as the first app and is then the whole project. Git holds only our theme and plugin and a list of
+plugins; WordPress itself, the other plugins and the content live on each site. Locally it runs in Docker
+(`just setup` installs everything, `just dev` runs it), checks use WordPress's coding standards, and a deploy copies
+the theme and plugin to the hosting over SSH. Plugins that aren't on wordpress.org, like Przelewy24's, are downloaded
+by hand; the project's `docs/wordpress.md` says from where.
 
 ## What you need
 

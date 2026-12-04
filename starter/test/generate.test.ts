@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { defaultAnswers, type FlowEnvironment } from '../src/flow.ts';
 import { generate, sortUsings } from '../src/generate.ts';
-import { type Answers, defaultSkillCategories, type SkillsCatalog } from '../src/model.ts';
+import {
+	type Answers,
+	defaultExtras,
+	defaultSkillCategories,
+	type SkillsCatalog,
+	type WordpressOptions,
+} from '../src/model.ts';
+import { wordpressDefaults } from '../src/wordpress.ts';
 
 const env: FlowEnvironment = { config: {}, checkName: async () => undefined };
 
@@ -28,6 +35,15 @@ function astroApp(
 		framework: 'astro',
 		name: 'web',
 		options: { styling, uiLibrary, cms },
+	};
+}
+
+function wordpressApp(options: Partial<WordpressOptions> = {}): Answers['apps'][number] {
+	return {
+		kind: 'site',
+		framework: 'wordpress',
+		name: 'site',
+		options: { ...wordpressDefaults, ...options },
 	};
 }
 
@@ -231,6 +247,18 @@ const variants: Record<string, Answers> = {
 	'no extras': answers({
 		extras: { tests: false, hooks: false, ci: false, deploy: false, vscode: false, ai: false },
 	}),
+	'wordpress shop with react': answers({
+		apps: [wordpressApp({ react: true })],
+		databases: [],
+		extras: { ...defaultExtras, tests: false },
+		skills: { repoUrl: 'https://example.com/skills.git', commit: 'abc', categories: [] },
+	}),
+	'wordpress site, clean': answers({
+		content: 'clean',
+		apps: [wordpressApp({ shop: false, features: ['seo', 'payments'] })],
+		databases: [],
+		extras: { ...defaultExtras, tests: false },
+	}),
 };
 
 describe.each(Object.entries(variants))('%s', (_, input) => {
@@ -238,7 +266,8 @@ describe.each(Object.entries(variants))('%s', (_, input) => {
 
 	it('leaves no template placeholders behind', () => {
 		for (const [path, content] of files) {
-			expect(content, path).not.toMatch(/<%=|__\w+__/);
+			// PHP's own __DIR__ and friends look the same.
+			expect(content, path).not.toMatch(/<%=|__(?!DIR__|FILE__)\w+__/);
 			expect(path).not.toMatch(/_dot_|__\w+__/);
 		}
 	});
@@ -934,5 +963,68 @@ describe('agent skills', () => {
 		expect(agents).toContain('`verify-changes` skill');
 		expect(without.get('AGENTS.md')).toContain('## Checks');
 		expect(without.get('AGENTS.md')).not.toContain('skill');
+	});
+});
+
+describe('wordpress', () => {
+	const shop = generate(variants['wordpress shop with react']!).render();
+	const site = generate(variants['wordpress site, clean']!).render();
+
+	it('keeps only our theme and plugin, and the plugin list', () => {
+		const siteJson = JSON.parse(shop.get('apps/site/site.json')!);
+		expect(siteJson.plugins[0]).toBe('woocommerce');
+		expect(siteJson.plugins).toContain('furgonetka');
+		expect(siteJson.manual.map((plugin: { folder: string }) => plugin.folder)).toEqual([
+			'przelewy24',
+		]);
+		expect(shop.get('apps/site/theme/style.css')).toContain('Template: twentytwentyfive');
+		expect(shop.get('apps/site/plugin/demo-shop.php')).toContain(
+			'Requires Plugins: woocommerce',
+		);
+		expect([...shop.keys()].some((path) => path.startsWith('wp-content/'))).toBe(false);
+	});
+
+	it('offers shop plugins only with a shop', () => {
+		const siteJson = JSON.parse(site.get('apps/site/site.json')!);
+		expect(siteJson.plugins).toEqual(['wordpress-seo']);
+		expect(siteJson.manual).toEqual([]);
+		expect(site.get('apps/site/plugin/demo-shop.php')).not.toContain('Requires Plugins');
+	});
+
+	it('runs nothing of the app stack', () => {
+		for (const files of [shop, site]) {
+			const paths = [...files.keys()];
+			expect(paths.some((path) => /\.(cs|csproj|slnx)$|^libs\/|Dockerfile/.test(path))).toBe(
+				false,
+			);
+			expect(files.get('compose.yaml')).toContain('wordpress:');
+		}
+	});
+
+	it('builds React only when chosen, as a workspace package', () => {
+		expect(shop.get('pnpm-workspace.yaml')).toContain('apps/site/plugin');
+		expect(shop.get('apps/site/plugin/src/price-calculator/block.json')).toBeDefined();
+		expect(site.has('package.json')).toBe(false);
+		expect(site.get('justfile')).toContain('git config core.hooksPath .githooks');
+	});
+
+	it('deploys over SSH with deploy-only secrets', () => {
+		const geek = JSON.parse(shop.get('geek.json')!);
+		expect(geek.secrets.targets.site).toEqual({ type: 'deploy' });
+		const workflow = shop.get('.github/workflows/deploy.yml')!;
+		expect(workflow).toContain('SITE_SECRETS');
+		expect(workflow).toContain('StrictHostKeyChecking yes');
+		expect(workflow).not.toMatch(/uses: (?!actions\/|pnpm\/)/);
+		expect(workflow).toContain('--exclude=./node_modules');
+	});
+
+	it('leaves synced skills out of Prettier', () => {
+		expect(shop.get('.prettierignore')).toContain('.agents/skills/');
+	});
+
+	it('documents the site and the hosting', () => {
+		expect(shop.get('docs/wordpress.md')).toContain('Przelewy24');
+		expect(shop.get('docs/deploy.md')).toContain('ssh-keyscan');
+		expect(shop.has('docs/testing.md')).toBe(false);
 	});
 });

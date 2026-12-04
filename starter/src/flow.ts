@@ -30,8 +30,11 @@ import {
 	packageManagerLabels,
 	type PackageManager,
 	type SkillsCatalog,
+	type WordpressApp,
+	wordpressOf,
 } from './model.ts';
 import { validateAppName, validateProjectName } from './naming.ts';
+import { wordpressDefaults, wordpressFeatures, wordpressFeaturesFor } from './wordpress.ts';
 
 export class Cancelled extends Error {}
 
@@ -112,6 +115,17 @@ const cmsLabels: Record<AstroApp['options']['cms'], string> = {
 const aspnetDefaults: AspnetApp['options'] = { apiStyle: 'controllers', apiUi: 'scalar' };
 
 export function describeApp(app: App): string {
+	if (app.framework === 'wordpress') {
+		const { shop, features, react } = app.options;
+		const chosen = wordpressFeaturesFor(app.options)
+			.filter((feature) => features.includes(feature))
+			.map((feature) => wordpressFeatures[feature].label.toLowerCase());
+		return [
+			shop ? 'WordPress · WooCommerce' : 'WordPress',
+			...(react ? ['React'] : []),
+			...(chosen.length > 0 ? [chosen.join(', ')] : []),
+		].join(' · ');
+	}
 	if (app.framework === 'angular') {
 		const styling = { tailwind: 'Tailwind', css: 'CSS', scss: 'SCSS' }[app.options.styling];
 		return `Angular · ${styling}${app.options.uiLibrary === 'spartan' ? ' · Spartan UI' : ''}`;
@@ -281,6 +295,44 @@ async function customizeAspnet(options: AspnetApp['options']): Promise<AspnetApp
 	return { apiStyle, apiUi };
 }
 
+async function customizeWordpress(
+	options: WordpressApp['options'],
+): Promise<WordpressApp['options']> {
+	const shop = await ask(
+		p.confirm({ message: 'A WooCommerce shop?', initialValue: options.shop }),
+	);
+	const available = wordpressFeaturesFor({ ...options, shop });
+	const features = await ask(
+		p.multiselect({
+			message: 'Plugins',
+			initialValues: options.features.filter((feature) => available.includes(feature)),
+			required: false,
+			options: available.map((feature) => ({
+				value: feature,
+				label: wordpressFeatures[feature].label,
+				hint: wordpressFeatures[feature].hint,
+			})),
+		}),
+	);
+	const react = await ask(
+		p.confirm({
+			message: 'React in the plugin, for interactive parts like a product configurator?',
+			initialValue: options.react,
+		}),
+	);
+	const parentTheme = await ask(
+		p.text({
+			message: 'Parent theme (its wordpress.org slug)',
+			initialValue: options.parentTheme,
+			validate: (value) =>
+				/^[a-z0-9-]+$/.test(value ?? '')
+					? undefined
+					: 'Lowercase letters, digits and dashes',
+		}),
+	);
+	return { shop, features, react, parentTheme };
+}
+
 async function askApp(apps: App[], existing?: App): Promise<App> {
 	const kind =
 		existing?.kind ??
@@ -297,11 +349,21 @@ async function askApp(apps: App[], existing?: App): Promise<App> {
 						hint: 'Angular, React, Next.js, Astro',
 					},
 					{ value: 'backend' as const, label: 'Backend', hint: 'ASP.NET (C#)' },
+					// WordPress renders its own pages, so it's the whole project rather than one app of several.
+					...(apps.length === 0
+						? [
+								{
+									value: 'site' as const,
+									label: 'WordPress',
+									hint: 'PHP, with a WooCommerce shop; the whole project',
+								},
+							]
+						: []),
 				],
 			}),
 		));
 	const taken = apps.filter((app) => app !== existing).map((app) => app.name);
-	const base = kind === 'frontend' ? 'web' : 'api';
+	const base = { frontend: 'web', backend: 'api', site: 'site' }[kind];
 	let suggestion = base;
 	for (let i = 2; taken.includes(suggestion); i++) {
 		suggestion = `${base}-${i}`;
@@ -315,7 +377,14 @@ async function askApp(apps: App[], existing?: App): Promise<App> {
 	);
 
 	let app: App;
-	if (kind === 'frontend') {
+	if (kind === 'site') {
+		app = {
+			kind,
+			framework: 'wordpress',
+			name,
+			options: existing?.framework === 'wordpress' ? existing.options : wordpressDefaults,
+		};
+	} else if (kind === 'frontend') {
 		const framework = await ask(
 			p.select<FrontendApp['framework']>({
 				message: 'Framework',
@@ -370,7 +439,9 @@ async function askApp(apps: App[], existing?: App): Promise<App> {
 		}),
 	);
 	if (choice === 'customize') {
-		if (app.framework === 'angular') {
+		if (app.framework === 'wordpress') {
+			app = { ...app, options: await customizeWordpress(app.options) };
+		} else if (app.framework === 'angular') {
 			app = { ...app, options: await customizeAngular(app.options) };
 		} else if (app.framework === 'astro') {
 			app = { ...app, options: await customizeAstro(app.options) };
@@ -387,6 +458,9 @@ async function askApps(): Promise<App[]> {
 	const apps: App[] = [];
 	for (;;) {
 		apps.push(await askApp(apps));
+		if (wordpressOf({ apps })) {
+			return apps;
+		}
 		const hasBoth =
 			apps.some((app) => app.kind === 'frontend') &&
 			apps.some((app) => app.kind === 'backend');
@@ -448,7 +522,7 @@ async function askAuth(apps: App[], initial: Auth): Promise<Auth> {
 }
 
 async function askPackageManager(apps: App[], initial: PackageManager): Promise<PackageManager> {
-	if (!apps.some((app) => app.kind === 'frontend')) {
+	if (!usesJs(apps)) {
 		return initial;
 	}
 	return ask(
@@ -466,6 +540,12 @@ async function askPackageManager(apps: App[], initial: PackageManager): Promise<
 				{ value: 'bun', label: 'Bun', hint: 'fastest installs; Node still runs the apps' },
 			],
 		}),
+	);
+}
+
+export function usesJs(apps: App[]): boolean {
+	return apps.some(
+		(app) => app.kind === 'frontend' || (app.kind === 'site' && app.options.react),
 	);
 }
 
@@ -516,17 +596,29 @@ async function askSkillsFor(env: FlowEnvironment, answers: Answers): Promise<Ans
 	return { repoUrl: env.skills.repoUrl, commit: env.skills.commit, categories };
 }
 
-async function askExtras(initial: Extras): Promise<Extras> {
-	const keys = Object.keys(extraLabels) as (keyof Extras)[];
+async function askExtras(apps: App[], initial: Extras): Promise<Extras> {
+	const wordpress = wordpressOf({ apps });
+	// A WordPress site's behaviour lives mostly in plugins we don't write, so there's no test setup to start from.
+	const keys = (Object.keys(extraLabels) as (keyof Extras)[]).filter(
+		(key) => !(wordpress && key === 'tests'),
+	);
 	const chosen = await ask(
 		p.multiselect<keyof Extras>({
 			message: 'Extras',
 			initialValues: keys.filter((key) => initial[key]),
 			required: false,
-			options: keys.map((key) => ({ value: key, ...extraLabels[key] })),
+			options: keys.map((key) => ({
+				value: key,
+				...extraLabels[key],
+				...(wordpress && key === 'deploy'
+					? { hint: 'staging and production on PHP hosting, copied over SSH' }
+					: {}),
+			})),
 		}),
 	);
-	return Object.fromEntries(keys.map((key) => [key, chosen.includes(key)])) as Extras;
+	return Object.fromEntries(
+		(Object.keys(extraLabels) as (keyof Extras)[]).map((key) => [key, chosen.includes(key)]),
+	) as Extras;
 }
 
 /** SQLite is a file next to the API and Redis is only a cache, so only a database server can live elsewhere. */
@@ -537,9 +629,11 @@ function canBeManaged(answers: Answers): boolean {
 
 function describeDeploy(answers: Answers): string {
 	const parts = answers.apps.map((app) =>
-		app.kind === 'backend'
-			? `${app.name} on your server`
-			: `${app.name} on ${frontendHostLabels[frontendHost(answers, app)]}`,
+		app.kind === 'site'
+			? `${app.name} on PHP hosting, over SSH`
+			: app.kind === 'backend'
+				? `${app.name} on your server`
+				: `${app.name} on ${frontendHostLabels[frontendHost(answers, app)]}`,
 	);
 	if (sqlDatabaseOf(answers.databases)) {
 		const where = canBeManaged(answers) ? answers.hosting.database : 'server';
@@ -668,14 +762,18 @@ export function summary(answers: Answers): string {
 		['Project', answers.name],
 		['Start with', answers.content === 'example' ? 'An example' : 'Clean'],
 		...answers.apps.map((app) => [`${appDir(app)}/`, describeApp(app)]),
-		[
-			'Database',
-			answers.databases.length > 0
-				? answers.databases.map((db) => databaseLabels[db]).join(' + ')
-				: 'None',
-		],
-		['Sign-in', authLabels[answers.auth]],
-		...(answers.apps.some((app) => app.kind === 'frontend')
+		...(wordpressOf(answers)
+			? [['Database', "MariaDB, WordPress's own"]]
+			: [
+					[
+						'Database',
+						answers.databases.length > 0
+							? answers.databases.map((db) => databaseLabels[db]).join(' + ')
+							: 'None',
+					],
+					['Sign-in', authLabels[answers.auth]],
+				]),
+		...(usesJs(answers.apps)
 			? [['Packages', packageManagerLabels[answers.packageManager]]]
 			: []),
 		['Extras', extras.length > 0 ? extras.join(', ') : 'None'],
@@ -697,6 +795,7 @@ export function summary(answers: Answers): string {
 		],
 		[
 			'Secrets',
+			wordpressOf(answers) ||
 			sqlDatabaseOf(answers.databases) === 'postgres' ||
 			sqlDatabaseOf(answers.databases) === 'sqlserver' ||
 			answers.databases.includes('redis')
@@ -716,7 +815,7 @@ export async function runFlow(env: FlowEnvironment): Promise<Answers> {
 	answers.databases = await askDatabases(answers.apps, answers.databases);
 	answers.auth = await askAuth(answers.apps, answers.auth);
 	answers.packageManager = await askPackageManager(answers.apps, answers.packageManager);
-	answers.extras = await askExtras(answers.extras);
+	answers.extras = await askExtras(answers.apps, answers.extras);
 	answers.skills = await askSkillsFor(env, answers);
 	answers.hosting = await askHosting(answers, answers.hosting);
 	answers.github = await askGitHub(env, answers.name, answers.github);
@@ -754,11 +853,17 @@ async function edit(env: FlowEnvironment, answers: Answers): Promise<void> {
 					value: `app:${index}`,
 					label: `App ${appDir(app)}/`,
 				})),
-				{ value: 'add', label: 'Add an app' },
-				...(answers.apps.length > 1 ? [{ value: 'remove', label: 'Remove an app' }] : []),
-				{ value: 'databases', label: 'Databases' },
-				{ value: 'auth', label: 'Sign-in' },
-				...(answers.apps.some((app) => app.kind === 'frontend')
+				...(wordpressOf(answers)
+					? []
+					: [
+							{ value: 'add', label: 'Add an app' },
+							...(answers.apps.length > 1
+								? [{ value: 'remove', label: 'Remove an app' }]
+								: []),
+							{ value: 'databases', label: 'Databases' },
+							{ value: 'auth', label: 'Sign-in' },
+						]),
+				...(usesJs(answers.apps)
 					? [{ value: 'packageManager', label: 'Package manager' }]
 					: []),
 				{ value: 'extras', label: 'Extras' },
@@ -791,7 +896,7 @@ async function edit(env: FlowEnvironment, answers: Answers): Promise<void> {
 	} else if (section === 'packageManager') {
 		answers.packageManager = await askPackageManager(answers.apps, answers.packageManager);
 	} else if (section === 'extras') {
-		answers.extras = await askExtras(answers.extras);
+		answers.extras = await askExtras(answers.apps, answers.extras);
 		answers.skills = answers.extras.ai
 			? (answers.skills ?? (await askSkillsFor(env, answers)))
 			: undefined;

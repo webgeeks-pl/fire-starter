@@ -3,6 +3,9 @@ import { geek as geekVersion } from '../versions.ts';
 import { devScript, usesConfigJson } from './frontend.ts';
 import { appDir } from '../model.ts';
 import { skillVars } from './ai.ts';
+import { wordpressPaths } from './wordpress.ts';
+import { DEPLOY_TARGET } from '../secrets.ts';
+import { deploys } from '../model.ts';
 
 export function geek(ctx: Context): void {
 	const { project, answers } = ctx;
@@ -33,10 +36,26 @@ export function geek(ctx: Context): void {
 	if (ctx.hasCompose) {
 		targets['compose'] = { type: 'dotenv', path: '.env', example: '.env.example' };
 	}
+	if (ctx.wordpress && deploys(answers)) {
+		// SSH access to the hosting: pushed to GitHub for deploys, never synced onto anyone's machine.
+		targets[ctx.wordpress.name] = { type: DEPLOY_TARGET };
+	}
 
 	// What `geek dev` starts, in order; each waits for the ones before it to be ready.
 	const dev: Record<string, unknown>[] = [];
-	if (ctx.hasCompose) {
+	if (ctx.wordpress) {
+		const paths = wordpressPaths(ctx, ctx.wordpress);
+		dev.push({ name: 'docker', run: 'docker compose up -d --wait', keepRunning: true });
+		// WordPress's own output, where PHP warnings and errors show up while you work.
+		dev.push({
+			name: ctx.wordpress.name,
+			run: 'docker compose logs --follow --no-log-prefix --since 1s wordpress',
+			ready: paths.url,
+		});
+		if (ctx.wordpress.options.react) {
+			dev.push({ name: 'blocks', run: ctx.pm.run(paths.pkg, 'start') });
+		}
+	} else if (ctx.hasCompose) {
 		dev.push({ name: 'db', run: 'docker compose up -d --wait', keepRunning: true });
 	}
 	for (const app of ctx.backends) {

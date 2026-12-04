@@ -103,6 +103,21 @@ export const images = {
 	// Frontends on a server: built with Node, served by Caddy.
 	node: 'node:24-slim',
 	caddy: 'caddy:2.11-alpine',
+	// WordPress, locally: the same PHP for the site and WP-CLI.
+	wordpress: 'wordpress:7.1-php8.4-apache',
+	wordpressCli: 'wordpress:cli-3-php8.4',
+	mariadb: 'mariadb:11.8',
+	composer: 'composer:2.11',
+} as const;
+
+export const php = {
+	/** The oldest the theme and plugin must run on: shared hosting moves slowly. */
+	minimum: '8.2',
+	wordpress: '7.0',
+	wpcs: '^3.4.1',
+	phpcompatibilityWp: '^2.1.8',
+	phpcsInstaller: '^1.2.1',
+	wordpressScripts: '^37.3.0',
 } as const;
 
 // Frontends on Vercel or Cloudflare are deployed with their CLIs, run through the package manager without installing.

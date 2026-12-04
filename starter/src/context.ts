@@ -7,6 +7,8 @@ import {
 	type FrontendApp,
 	type SqlDatabase,
 	sqlDatabaseOf,
+	type WordpressApp,
+	wordpressOf,
 } from './model.ts';
 import { toPascalCase, toSnakeCase } from './naming.ts';
 import { packageManager, type Pm } from './package-manager.ts';
@@ -21,6 +23,8 @@ export type Context = {
 	vars: Vars;
 	frontends: FrontendApp[];
 	backends: AspnetApp[];
+	/** A WordPress project has only this app. */
+	wordpress: WordpressApp | undefined;
 	hasJs: boolean;
 	hasCsharp: boolean;
 	/** Whether there's a SQL database, reached through Entity Framework. */
@@ -57,6 +61,10 @@ export function createContext(answers: Answers): Context {
 	const hasCsharp = backends.length > 0;
 	const sql = sqlDatabaseOf(answers.databases);
 	const hasRedis = answers.databases.includes('redis');
+	const wordpress = wordpressOf(answers);
+	if (wordpress) {
+		ports.set(wordpress.name, 8080);
+	}
 
 	return {
 		answers,
@@ -68,13 +76,15 @@ export function createContext(answers: Answers): Context {
 		},
 		frontends,
 		backends,
-		hasJs: frontends.length > 0,
+		wordpress,
+		hasJs: frontends.length > 0 || Boolean(wordpress?.options.react),
 		hasCsharp,
 		hasDatabase: sql !== undefined,
 		sql,
 		hasRedis,
 		auth: hasCsharp ? answers.auth : 'none',
 		hasCompose:
+			Boolean(wordpress) ||
 			hasRedis ||
 			sql === 'postgres' ||
 			sql === 'sqlserver' ||

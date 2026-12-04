@@ -1,6 +1,7 @@
 import type { Context } from '../context.ts';
 import { argv } from '../package-manager.ts';
 import { appDir, type FrontendApp } from '../model.ts';
+import { wordpressPaths } from './wordpress.ts';
 
 /**
  * Values for the placeholders in the team's own skills (team-skills), which geek fills in when it copies them.
@@ -47,6 +48,16 @@ export function skillVars(ctx: Context): Record<string, string> {
 	}
 	if (ctx.frontends[0]) {
 		vars['e2eDir'] = appDir(ctx.frontends[0]);
+	}
+	if (ctx.wordpress) {
+		const paths = wordpressPaths(ctx, ctx.wordpress);
+		Object.assign(vars, {
+			siteDir: paths.dir,
+			themeDir: paths.theme,
+			pluginDir: paths.plugin,
+			wpSlug: paths.slug,
+			wpPrefix: paths.prefix,
+		});
 	}
 	return vars;
 }
@@ -146,6 +157,15 @@ function agents(ctx: Context): string {
 Skills come from the team's shared repository, not this one: \`just install\` copies the ones \`geek.json\` lists into
 \`.claude/skills/\` and \`.agents/skills/\`, which git ignores. Change a skill in team-skills, not here.`;
 	const layout: string[] = [];
+	if (ctx.wordpress) {
+		const paths = wordpressPaths(ctx, ctx.wordpress);
+		layout.push(
+			`| \`${paths.theme}/\` | Our child theme of \`${ctx.wordpress.options.parentTheme}\`: how the site looks |`,
+			`| \`${paths.plugin}/\` | Our plugin: what the site does${ctx.wordpress.options.react ? '; React blocks in `src/`, built to `build/`' : ''} |`,
+			`| \`${paths.dir}/site.json\` | The plugins and parent theme the site uses; \`just wp-setup\` installs them locally |`,
+			'| `compose.yaml` | The local site in Docker: WordPress, MariaDB, WP-CLI and the PHP tools |',
+		);
+	}
 	for (const app of ctx.frontends) {
 		layout.push(
 			`| \`${appDir(app)}/\` | ${{ angular: 'Angular', react: 'React', next: 'Next.js', astro: 'Astro' }[app.framework]} app (port ${ctx.ports.get(app.name)}) |`,
@@ -196,12 +216,28 @@ ${layout.join('\n')}
 - Comments explain **why**, never what or how: the code shows that.
 - Documentation lives in \`docs/\` only. Keep it short and in plain English.
 - Never print, copy or commit secret values.${skills ? ' Settings go through the `add-setting` skill.' : ''}
-${nextRule(ctx)}${ctx.auth !== 'none' ? '- Never weaken sign-in to make something work: the API must check every write. See `docs/auth.md`.\n' : ''}${generated.length > 0 ? `- Never edit generated files:\n${generated.map((line) => `  - ${line}`).join('\n')}\n` : ''}${
+${nextRule(ctx)}${wordpressRules(ctx)}${ctx.auth !== 'none' ? '- Never weaken sign-in to make something work: the API must check every write. See `docs/auth.md`.\n' : ''}${generated.length > 0 ? `- Never edit generated files:\n${generated.map((line) => `  - ${line}`).join('\n')}\n` : ''}${
 		skills
 			? '- Commit with the `commit` skill: the hooks reject anything else.\n- Before saying a task is done, verify it with the `verify-changes` skill and report what you ran.\n'
 			: '- Commit with Conventional Commits (`.githooks/config` lists the types and scopes); never add `Co-authored-by`.\n- Before saying a task is done, run the checks below for what you changed and report what you ran.\n'
 	}${skills ? `\n${skillsSection}\n` : ''}
 ${checks(ctx)}`;
+}
+
+function wordpressRules(ctx: Context): string {
+	if (!ctx.wordpress) {
+		return '';
+	}
+	const paths = wordpressPaths(ctx, ctx.wordpress);
+	return `- WordPress, its plugins and the content aren't in this repository: only the theme and plugin are ours. Never
+  edit WordPress or another plugin's files; use their hooks and filters from our plugin instead.
+- Features go in the plugin, looks in the theme, so a new theme doesn't lose features.
+- PHP follows WordPress's coding standards (\`just lint\`): prefix globals with \`${paths.prefix}_\`, translate text with
+  the \`${paths.slug}\` text domain, escape all output (\`esc_html\`, \`esc_attr\`…), and check capabilities and nonces
+  before changing anything.
+- \`just wp <command>\` runs WP-CLI on the local site, e.g. \`just wp plugin list\`. A new plugin goes into
+  \`${paths.dir}/site.json\` too, or teammates won't get it.
+`;
 }
 
 // Next.js changes faster than any model's training data, and ships its docs for the installed version.
@@ -256,6 +292,18 @@ function checks(ctx: Context): string {
 				`| ${app.name} routes, config or types | \`${ctx.pm.run(app, 'build')}\` | Runs the type checker, which tests don't |`,
 			);
 		}
+	}
+	if (ctx.wordpress) {
+		const paths = wordpressPaths(ctx, ctx.wordpress);
+		rows.push(
+			`| \`${paths.dir}/**/*.php\` | \`just lint\` | Needs Docker. \`just fmt\` fixes much of it |`,
+		);
+		if (ctx.wordpress.options.react) {
+			rows.push(`| \`${paths.plugin}/src/\` | \`${ctx.pm.run(paths.pkg, 'build')}\` | |`);
+		}
+		rows.push(
+			`| How a page behaves | \`just dev\`, then open ${paths.url} | Check the page itself, not only the code |`,
+		);
 	}
 	if (ctx.hasJs) {
 		rows.push('| Anything | `just fmt-check` | `just fmt` fixes it |');

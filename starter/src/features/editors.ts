@@ -21,8 +21,14 @@ function vscode(ctx: Context): void {
 	if (ctx.frontends.some((app) => app.framework === 'astro')) {
 		recommendations.push('astro-build.astro-vscode');
 	}
-	if (ctx.frontends.length > 0) {
+	if (ctx.frontends.length > 0 || ctx.wordpress) {
 		recommendations.push('firefox-devtools.vscode-firefox-debug');
+	}
+	if (ctx.wordpress) {
+		recommendations.push(
+			'bmewburn.vscode-intelephense-client',
+			'ms-azuretools.vscode-containers',
+		);
 	}
 	if (ctx.frontends.some((app) => app.options.styling === 'tailwind')) {
 		recommendations.push('bradlc.vscode-tailwindcss');
@@ -65,6 +71,11 @@ function vscode(ctx: Context): void {
 			'typescript.tsdk': 'node_modules/typescript/lib',
 		});
 	}
+	if (ctx.wordpress) {
+		// WordPress itself lives in Docker, not in the repository, so the editor learns its functions from stubs.
+		settings['intelephense.stubs'] = [...phpStubs, 'wordpress'];
+		settings['[php]'] = { 'editor.formatOnSave': false };
+	}
 	if (ctx.hasCsharp) {
 		settings['[csharp]'] = { 'editor.defaultFormatter': 'ms-dotnettools.csharp' };
 		settings['dotnet.defaultSolution'] = ctx.csharp.solution;
@@ -94,7 +105,7 @@ function vscode(ctx: Context): void {
 	});
 
 	const configurations: Record<string, unknown>[] = [];
-	for (const app of ctx.frontends) {
+	for (const app of browserApps(ctx)) {
 		const url = `http://localhost:${ctx.ports.get(app.name)}`;
 		configurations.push(
 			{
@@ -125,6 +136,47 @@ function vscode(ctx: Context): void {
 	project.mergeJson('.vscode/launch.json', { version: '0.2.0', configurations });
 }
 
+// Intelephense's defaults: setting the list replaces them, so they're repeated before adding WordPress.
+const phpStubs = [
+	'apache',
+	'bcmath',
+	'Core',
+	'ctype',
+	'curl',
+	'date',
+	'dom',
+	'exif',
+	'fileinfo',
+	'filter',
+	'gd',
+	'hash',
+	'iconv',
+	'intl',
+	'json',
+	'libxml',
+	'mbstring',
+	'mysqli',
+	'openssl',
+	'pcre',
+	'PDO',
+	'Reflection',
+	'session',
+	'SimpleXML',
+	'sodium',
+	'SPL',
+	'standard',
+	'tokenizer',
+	'xml',
+	'xmlreader',
+	'xmlwriter',
+	'zip',
+	'zlib',
+];
+
+function browserApps(ctx: Context): { name: string }[] {
+	return [...ctx.frontends, ...(ctx.wordpress ? [ctx.wordpress] : [])];
+}
+
 function rider(ctx: Context): void {
 	const { project } = ctx;
 	project.addFile(
@@ -148,7 +200,7 @@ function rider(ctx: Context): void {
 </component>
 `,
 	);
-	for (const app of ctx.frontends) {
+	for (const app of browserApps(ctx)) {
 		project.addFile(
 			`.run/${app.name}-chrome.run.xml`,
 			`<component name="ProjectRunConfigurationManager">

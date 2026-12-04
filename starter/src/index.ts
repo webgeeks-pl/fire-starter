@@ -20,6 +20,7 @@ import {
 	type FlowEnvironment,
 	runFlow,
 	summary,
+	usesJs,
 } from './flow.ts';
 import { generate } from './generate.ts';
 import { settleGitHubOwner } from './github.ts';
@@ -33,7 +34,9 @@ import {
 	packageManagerLabels,
 	type SkillCategory,
 	type SkillsCatalog,
+	wordpressOf,
 } from './model.ts';
+import { wordpressFeatures } from './wordpress.ts';
 import { packageManager } from './package-manager.ts';
 import { teamSkills } from './versions.ts';
 import { validateProjectName } from './naming.ts';
@@ -147,11 +150,13 @@ async function main(): Promise<void> {
 	await execute(project, answers, target, reporter);
 
 	const web = answers.apps.find((app) => app.kind === 'frontend');
+	const site = wordpressOf(answers);
 	p.note(
 		[
 			`cd ${answers.name}`,
-			'just dev',
-			...(web ? [pc.dim('then open http://localhost:4200')] : []),
+			...(site
+				? ['just setup', 'just dev', pc.dim('then open http://localhost:8080')]
+				: ['just dev', ...(web ? [pc.dim('then open http://localhost:4200')] : [])]),
 			'',
 			pc.dim('Teammates start with docs/getting-started.md.'),
 		].join('\n'),
@@ -187,7 +192,7 @@ async function preflight(): Promise<void> {
 
 // After the questions: only the chosen one has to be there.
 async function checkPackageManager(answers: Answers): Promise<void> {
-	if (!answers.apps.some((app) => app.kind === 'frontend')) {
+	if (!usesJs(answers.apps)) {
 		return;
 	}
 	const pm = packageManager(answers.packageManager);
@@ -317,11 +322,25 @@ function nonInteractiveAnswers(
 			);
 		}
 	}
+	const apps = fromFile.apps ?? defaults.apps;
+	const site = wordpressOf({ apps });
+	if (site) {
+		if (apps.length > 1) {
+			throw new Error(`A WordPress project has only the WordPress app (${file}).`);
+		}
+		const unknownFeatures = site.options.features.filter(
+			(feature) => !(feature in wordpressFeatures),
+		);
+		if (unknownFeatures.length > 0) {
+			throw new Error(`Unknown WordPress features in ${file}: ${unknownFeatures.join(', ')}`);
+		}
+	}
 	return {
 		...defaults,
 		...fromFile,
 		name: finalName,
-		extras: { ...defaults.extras, ...fromFile.extras },
+		// No test setup for WordPress: see askExtras.
+		extras: { ...defaults.extras, ...fromFile.extras, ...(site ? { tests: false } : {}) },
 		hosting: { ...defaults.hosting, ...fromFile.hosting },
 		github: { ...defaults.github, ...fromFile.github },
 		secrets: { ...defaults.secrets, ...fromFile.secrets },

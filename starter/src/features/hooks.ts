@@ -22,6 +22,9 @@ export function hooks(ctx: Context): void {
 	if (ctx.contract) {
 		project.addFile('.githooks/pre-commit.d/45-contract', contractCheck(ctx));
 	}
+	if (ctx.wordpress) {
+		project.addFile('.githooks/pre-commit.d/40-phpcs', phpcsCheck(appDir(ctx.wordpress)));
+	}
 	for (const path of ['.githooks/pre-commit', '.githooks/commit-msg', '.githooks/pre-push']) {
 		project.markExecutable(path);
 	}
@@ -116,6 +119,29 @@ echo "› Linting $# staged $noun in ${dir}…"
 if ! (cd ${dir} && ${pm.exec('eslint')} --max-warnings=0 --no-warn-ignored "$@"); then
 	red "ESLint found problems in ${dir}."
 	echo "Many fix themselves with:  cd ${dir} && ${pm.exec('eslint')} --fix <file>"
+	exit 1
+fi
+`;
+}
+
+function phpcsCheck(dir: string): string {
+	return `files=$(printf '%s\\n' "$STAGED_FILES" | grep -E '^${dir}/(theme|plugin)/.+\\.php$' | grep -vE '/(build|node_modules)/')
+[ -z "$files" ] && exit 0
+if ! docker info >/dev/null 2>&1; then
+	printf '\\n\\033[33m%s\\033[0m\\n' "Skipped the PHP checks: Docker isn't running. CI checks them."
+	exit 0
+fi
+
+# One argument per line, so file names with spaces stay intact.
+set --
+while IFS= read -r f; do set -- "$@" "$f"; done <<FILES
+$files
+FILES
+[ $# -eq 1 ] && noun=file || noun=files
+echo "› Checking $# staged PHP $noun…"
+if ! docker compose run --rm -T tools vendor/bin/phpcs -q "$@"; then
+	red "WordPress's coding standards found problems."
+	echo "Many fix themselves with:  just fmt"
 	exit 1
 fi
 `;
