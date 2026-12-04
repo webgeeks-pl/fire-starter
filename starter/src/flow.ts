@@ -727,6 +727,17 @@ export async function askCollaborators(): Promise<string[]> {
 		.filter(Boolean);
 }
 
+export async function askSecretsRepo(): Promise<string> {
+	const value = await ask(
+		p.text({
+			message: 'Git URL of the team-secrets repository (asked once; empty for none)',
+			placeholder: 'git@github.com:your-team/team-secrets.git',
+			defaultValue: '',
+		}),
+	);
+	return value.trim();
+}
+
 export function defaultAnswers(name: string, env: FlowEnvironment): Answers {
 	const collaborators = [...(env.config.github?.collaborators ?? [])];
 	if (env.ghUser && !collaborators.includes(env.ghUser)) {
@@ -750,7 +761,7 @@ export function defaultAnswers(name: string, env: FlowEnvironment): Answers {
 			owner: env.config.github?.owner,
 			collaborators,
 		},
-		secrets: { repoUrl: env.config.secrets?.repoUrl },
+		secrets: { repoUrl: env.config.secrets?.repoUrl || undefined },
 	};
 }
 
@@ -795,12 +806,14 @@ export function summary(answers: Answers): string {
 		],
 		[
 			'Secrets',
-			wordpressOf(answers) ||
-			sqlDatabaseOf(answers.databases) === 'postgres' ||
-			sqlDatabaseOf(answers.databases) === 'sqlserver' ||
-			answers.databases.includes('redis')
-				? 'Dev secrets (random passwords) go to team-secrets'
-				: 'Each app gets an entry in team-secrets',
+			!answers.secrets.repoUrl
+				? 'No team-secrets repository: local passwords and settings are filled in by hand'
+				: wordpressOf(answers) ||
+					  sqlDatabaseOf(answers.databases) === 'postgres' ||
+					  sqlDatabaseOf(answers.databases) === 'sqlserver' ||
+					  answers.databases.includes('redis')
+					? 'Dev secrets (random passwords) go to team-secrets'
+					: 'Each app gets an entry in team-secrets',
 		],
 	];
 	const width = Math.max(...lines.map(([label]) => label!.length));

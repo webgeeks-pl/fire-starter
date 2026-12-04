@@ -73,6 +73,10 @@ The starter asks for collaborators once and saves them there. The account `gh` i
 Collaborators get an email invitation, except accounts also logged in to `gh` on your machine (`gh auth login`
 adds a second one): the starter accepts those for you.
 
+The team-secrets repository's git URL is also asked once and saved there. Left empty, the project gets no
+team-secrets: nothing is stored, and passwords like the local database's go into `.env` by hand. To add it later, put
+`"secrets": {"repo": "<git url>"}` in the project's `geek.json`.
+
 ## Skills for AI agents
 
 With AI tooling, the starter asks which categories of skills the project uses, from the public

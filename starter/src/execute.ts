@@ -269,7 +269,7 @@ async function invite(
 
 async function seed(answers: Answers, target: string, report: Reporter): Promise<void> {
 	const seeds = seedSecrets(answers);
-	if (Object.keys(seeds).length === 0) {
+	if (!answers.secrets.repoUrl || Object.keys(seeds).length === 0) {
 		return;
 	}
 	// Outside the project and deleted right after, so the generated password never lands in the repository.

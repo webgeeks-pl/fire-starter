@@ -15,6 +15,7 @@ import {
 import { execute, run, StepFailed } from './execute.ts';
 import {
 	askCollaborators,
+	askSecretsRepo,
 	Cancelled,
 	defaultAnswers,
 	type FlowEnvironment,
@@ -83,6 +84,16 @@ async function main(): Promise<void> {
 		saveUserConfig({
 			...readUserConfig(),
 			github: { ...readUserConfig().github, collaborators },
+		});
+		p.log.info(`Saved to ${pc.dim(configPath())}; you won't be asked again.`);
+	}
+	// Saved even when empty, so someone without team-secrets isn't asked every time.
+	if (interactive && config.secrets?.repoUrl === undefined) {
+		const repoUrl = await askSecretsRepo();
+		config = { ...config, secrets: { ...config.secrets, repoUrl } };
+		saveUserConfig({
+			...readUserConfig(),
+			secrets: { ...readUserConfig().secrets, repoUrl },
 		});
 		p.log.info(`Saved to ${pc.dim(configPath())}; you won't be asked again.`);
 	}
