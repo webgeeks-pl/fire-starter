@@ -1,6 +1,6 @@
 import type { Context } from '../context.ts';
 import { argv } from '../package-manager.ts';
-import type { FrontendApp } from '../model.ts';
+import { appDir, type FrontendApp } from '../model.ts';
 import { node } from '../versions.ts';
 
 /** The Products example needs an API with a database to talk to; without one, frontends start clean. */
@@ -129,7 +129,7 @@ export function addE2e(
 		backend &&
 			`		{
 			// Locally the API reads its connection string from User Secrets; in CI from the environment.
-			command: 'dotnet run --project ../${ctx.csharp.projectDir(backend)} --launch-profile http',
+			command: 'dotnet run --project ../../${ctx.csharp.projectDir(backend)} --launch-profile http',
 			url: 'http://localhost:${ctx.ports.get(backend.name)}/health',
 			reuseExistingServer: !process.env['CI'],
 			timeout: 120_000,
@@ -143,7 +143,7 @@ export function addE2e(
 	].filter(Boolean);
 
 	project.addFile(
-		`${app.name}/playwright.config.ts`,
+		`${appDir(app)}/playwright.config.ts`,
 		`import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
@@ -164,7 +164,7 @@ ${servers.join('\n')}
 	);
 
 	const spec = options.spec ?? e2eSpec(ctx);
-	project.addFile(`${app.name}/e2e/app.spec.ts`, spec);
+	project.addFile(`${appDir(app)}/e2e/app.spec.ts`, spec);
 	project.extendRecipe({
 		group: 'check',
 		name: 'test-e2e',
@@ -174,7 +174,7 @@ ${servers.join('\n')}
 	project.addCommand({
 		label: 'Installing the Playwright browser',
 		...argv(ctx.pm.exec('playwright install chromium')),
-		cwd: app.name,
+		cwd: appDir(app),
 		optional: true,
 	});
 }

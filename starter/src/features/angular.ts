@@ -1,5 +1,5 @@
 import type { Context } from '../context.ts';
-import type { AngularApp } from '../model.ts';
+import { appDir, type AngularApp } from '../model.ts';
 import { toPascalCase } from '../naming.ts';
 import { addE2e, authConfigType, authDependencies, hasExample, sortKeys } from './frontend.ts';
 import { spaAuthConfig } from '../auth.ts';
@@ -15,7 +15,7 @@ export function angular(ctx: Context): void {
 
 function addApp(ctx: Context, app: AngularApp): void {
 	const { project } = ctx;
-	const dir = app.name;
+	const dir = appDir(app);
 	const styleExt = app.options.styling === 'scss' ? 'scss' : 'css';
 	const spartan = app.options.uiLibrary === 'spartan';
 	const vars = {

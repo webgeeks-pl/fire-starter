@@ -1,5 +1,5 @@
 import type { Context } from '../context.ts';
-import { deploys, frontendHost, type NextApp } from '../model.ts';
+import { appDir, deploys, frontendHost, type NextApp } from '../model.ts';
 import { toPascalCase } from '../naming.ts';
 import { node } from '../versions.ts';
 import { addE2e, hasExample, shadcnComponentsJson, sortKeys } from './frontend.ts';
@@ -15,7 +15,7 @@ export function next(ctx: Context): void {
 
 function addApp(ctx: Context, app: NextApp): void {
 	const { project } = ctx;
-	const dir = app.name;
+	const dir = appDir(app);
 	const shadcn = app.options.uiLibrary === 'shadcn';
 	const example = hasExample(ctx);
 	const backend = ctx.backends[0];

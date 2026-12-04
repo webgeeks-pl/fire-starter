@@ -1,6 +1,7 @@
 import type { Context } from '../context.ts';
 import { geek as geekVersion } from '../versions.ts';
 import { devScript, usesConfigJson } from './frontend.ts';
+import { appDir } from '../model.ts';
 
 export function geek(ctx: Context): void {
 	const { project, answers } = ctx;
@@ -19,13 +20,13 @@ export function geek(ctx: Context): void {
 		targets[app.name] = usesConfigJson(app)
 			? {
 					type: 'json',
-					path: `${app.name}/public/config.json`,
-					example: `${app.name}/public/config.example.json`,
+					path: `${appDir(app)}/public/config.json`,
+					example: `${appDir(app)}/public/config.example.json`,
 				}
 			: {
 					type: 'dotenv',
-					path: `${app.name}/.env.local`,
-					example: `${app.name}/.env.example`,
+					path: `${appDir(app)}/.env.local`,
+					example: `${appDir(app)}/.env.example`,
 				};
 	}
 	if (ctx.hasCompose) {

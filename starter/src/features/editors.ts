@@ -1,4 +1,5 @@
 import type { Context } from '../context.ts';
+import { appDir } from '../model.ts';
 
 export function editors(ctx: Context): void {
 	if (!ctx.answers.extras.vscode) {
@@ -58,7 +59,7 @@ function vscode(ctx: Context): void {
 			'editor.defaultFormatter': 'esbenp.prettier-vscode',
 			'editor.codeActionsOnSave': { 'source.fixAll.eslint': 'explicit' },
 			'eslint.workingDirectories': ctx.frontends.map((app) => ({
-				directory: app.name,
+				directory: appDir(app),
 				changeProcessCWD: true,
 			})),
 			'typescript.tsdk': 'node_modules/typescript/lib',
@@ -101,14 +102,14 @@ function vscode(ctx: Context): void {
 				type: 'chrome',
 				request: 'launch',
 				url,
-				webRoot: `\${workspaceFolder}/${app.name}`,
+				webRoot: `\${workspaceFolder}/${appDir(app)}`,
 			},
 			{
 				name: `${app.name}: Firefox`,
 				type: 'firefox',
 				request: 'launch',
 				url,
-				webRoot: `\${workspaceFolder}/${app.name}`,
+				webRoot: `\${workspaceFolder}/${appDir(app)}`,
 			},
 		);
 	}

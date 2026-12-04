@@ -2,6 +2,7 @@ import type { Context } from '../context.ts';
 import { serverDockerfiles } from './deploy.ts';
 import { images } from '../versions.ts';
 import { usesConfigJson } from './frontend.ts';
+import { appDir } from '../model.ts';
 
 // Pinned to commit SHAs: a tag can be moved to different code, a SHA can't.
 export const actions = {
@@ -195,7 +196,7 @@ ${setupSteps(ctx, '      ')}
     timeout-minutes: 20${dbEnv}
     steps:
 ${setupSteps(ctx, '      ')}
-${usesConfigJson(web) ? `      - run: cp ${web.name}/public/config.example.json ${web.name}/public/config.json\n` : ''}      - name: Cache the Playwright browser
+${usesConfigJson(web) ? `      - run: cp ${appDir(web)}/public/config.example.json ${appDir(web)}/public/config.json\n` : ''}      - name: Cache the Playwright browser
         id: playwright-cache
         uses: ${actions.cache}
         with:
@@ -212,7 +213,7 @@ ${startKeycloak(ctx)}      - run: just test-e2e
         uses: ${actions.uploadArtifact}
         with:
           name: playwright-report
-          path: ${web.name}/playwright-report
+          path: ${appDir(web)}/playwright-report
           retention-days: 7
 `;
 	}

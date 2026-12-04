@@ -1,6 +1,7 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+	appDir,
 	type Answers,
 	type AspnetApp,
 	type FrontendApp,
@@ -85,9 +86,9 @@ export function createContext(answers: Answers): Context {
 		csharp: {
 			solution: `${pascal}.slnx`,
 			projectName,
-			projectDir: (app) => `${app.name}/src/${projectName(app)}`,
+			projectDir: (app) => `${appDir(app)}/src/${projectName(app)}`,
 			testsName: (app) => `${projectName(app)}.Tests`,
-			testsDir: (app) => `${app.name}/tests/${projectName(app)}.Tests`,
+			testsDir: (app) => `${appDir(app)}/tests/${projectName(app)}.Tests`,
 		},
 		template: (name) => join(templatesDir, name),
 	};

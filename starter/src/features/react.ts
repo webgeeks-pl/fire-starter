@@ -1,5 +1,5 @@
 import type { Context } from '../context.ts';
-import type { ReactApp } from '../model.ts';
+import { appDir, type ReactApp } from '../model.ts';
 import { toPascalCase } from '../naming.ts';
 import { spaAuthConfig } from '../auth.ts';
 import { node } from '../versions.ts';
@@ -22,7 +22,7 @@ export function react(ctx: Context): void {
 
 function addApp(ctx: Context, app: ReactApp): void {
 	const { project } = ctx;
-	const dir = app.name;
+	const dir = appDir(app);
 	const shadcn = app.options.uiLibrary === 'shadcn';
 	const example = hasExample(ctx);
 	const auth = ctx.auth !== 'none';

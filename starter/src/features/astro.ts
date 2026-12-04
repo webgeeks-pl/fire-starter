@@ -1,5 +1,5 @@
 import type { Context } from '../context.ts';
-import type { AstroApp } from '../model.ts';
+import { appDir, type AstroApp } from '../model.ts';
 import { toPascalCase } from '../naming.ts';
 import { node } from '../versions.ts';
 import { addE2e, sortKeys } from './frontend.ts';
@@ -14,7 +14,7 @@ export function astro(ctx: Context): void {
 
 function addApp(ctx: Context, app: AstroApp): void {
 	const { project } = ctx;
-	const dir = app.name;
+	const dir = appDir(app);
 	const { cms } = app.options;
 	const sanity = cms === 'sanity';
 	const example = ctx.answers.content === 'example';

@@ -1,7 +1,14 @@
 import type { Context } from '../context.ts';
 import { deployDoc, serverDockerfiles } from './deploy.ts';
 import { hasExample } from './frontend.ts';
-import { type AstroApp, databaseLabels, deploys, type NextApp, type ReactApp } from '../model.ts';
+import {
+	appDir,
+	type AstroApp,
+	databaseLabels,
+	deploys,
+	type NextApp,
+	type ReactApp,
+} from '../model.ts';
 
 type Doc = { file: string; title: string; summary: string; body: string };
 
@@ -248,7 +255,7 @@ function api(ctx: Context): Doc {
 	return {
 		file: 'api.md',
 		title: 'The API',
-		summary: `the ASP.NET API in ${backend.name}/`,
+		summary: `the ASP.NET API in ${appDir(backend)}/`,
 		body: `
 An ASP.NET Core API with ${style}, in \`${dir}\`. While it runs, ${ui} at
 http://localhost:${ctx.ports.get(backend.name)}${uiPath} lists every endpoint and lets you call them.
@@ -286,9 +293,9 @@ function web(ctx: Context): Doc {
 	return {
 		file: 'web.md',
 		title: 'The web app',
-		summary: `the Angular app in ${app.name}/`,
+		summary: `the Angular app in ${appDir(app)}/`,
 		body: `
-A current Angular app: standalone components, signals, no zone.js. Code lives in \`${app.name}/src/app/\`:
+A current Angular app: standalone components, signals, no zone.js. Code lives in \`${appDir(app)}/src/app/\`:
 
 | Folder | What goes there |
 |---|---|
@@ -333,9 +340,9 @@ function reactWeb(ctx: Context, app: ReactApp): Doc {
 	return {
 		file: 'web.md',
 		title: 'The web app',
-		summary: `the React app in ${app.name}/`,
+		summary: `the React app in ${appDir(app)}/`,
 		body: `
-A React single-page app built with Vite, routed with React Router. Code lives in \`${app.name}/src/\`:
+A React single-page app built with Vite, routed with React Router. Code lives in \`${appDir(app)}/src/\`:
 
 | Folder | What goes there |
 |---|---|
@@ -389,10 +396,10 @@ function nextWeb(ctx: Context, app: NextApp): Doc {
 	return {
 		file: 'web.md',
 		title: 'The web app',
-		summary: `the Next.js app in ${app.name}/`,
+		summary: `the Next.js app in ${appDir(app)}/`,
 		body: `
 A Next.js app using the App Router. Pages render on the server and send finished HTML; only components marked
-\`'use client'\` run in the browser. Code lives in \`${app.name}/src/\`:
+\`'use client'\` run in the browser. Code lives in \`${appDir(app)}/src/\`:
 
 | Folder | What goes there |
 |---|---|
@@ -454,8 +461,8 @@ function secretDestinations(ctx: Context): string[] {
 	for (const app of ctx.frontends) {
 		lines.push(
 			app.framework === 'next' || app.framework === 'astro'
-				? `- ${app.name}: \`${app.name}/.env.local\`, ignored by git.`
-				: `- ${app.name}: \`${app.name}/public/config.json\`, ignored by git.`,
+				? `- ${app.name}: \`${appDir(app)}/.env.local\`, ignored by git.`
+				: `- ${app.name}: \`${appDir(app)}/public/config.json\`, ignored by git.`,
 		);
 	}
 	if (ctx.hasCompose) {
@@ -530,17 +537,17 @@ function astroWeb(app: AstroApp): Doc {
 	return {
 		file: 'web.md',
 		title: 'The website',
-		summary: `the Astro site in ${app.name}/`,
+		summary: `the Astro site in ${appDir(app)}/`,
 		body: `
 A static site built with [Astro](https://astro.build): every page is rendered to HTML at build time and ships no
-JavaScript unless a component asks for it. Code lives in \`${app.name}/src/\`:
+JavaScript unless a component asks for it. Code lives in \`${appDir(app)}/src/\`:
 
 | Folder | What goes there |
 |---|---|
 | \`pages/\` | One file per route; \`[slug].astro\` builds one page per post |
 | \`layouts/\` | Page shells: header, \`<head>\`, styles |
 | \`lib/\` | TypeScript helpers |${components}
-${astroContent[app.options.cms](app.name)}
+${astroContent[app.options.cms](appDir(app))}
 ## Settings
 
 Environment variables, listed in \`.env.example\` and written to \`.env.local\` by \`just secrets-sync\`. Only names
@@ -937,7 +944,7 @@ coordinating changes across them, and keeping tooling in sync in each.
 
 ## Decision
 
-One repository. Apps live at the top level (${ctx.answers.apps.map((app) => `\`${app.name}/\``).join(', ')}), shared code in
+One repository. Apps live in \`apps/\` (${ctx.answers.apps.map((app) => `\`${appDir(app)}/\``).join(', ')}), shared code in
 \`libs/\`. One \`justfile\` is the entry point for every command, whatever the language.
 
 ## Consequences

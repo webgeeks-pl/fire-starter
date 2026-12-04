@@ -64,6 +64,11 @@ export type AspnetApp = {
 };
 
 export type App = FrontendApp | AspnetApp;
+
+/** Where an app lives in the generated repository. */
+export function appDir(app: { name: string }): string {
+	return `apps/${app.name}`;
+}
 export type FrameworkId = App['framework'];
 export type AppKind = App['kind'];
 

@@ -341,7 +341,7 @@ function csproj(ctx: Context, app: AspnetApp): string {
 		Skipped when that folder is missing, e.g. in a Docker build whose context is only this app.
 	-->
 	<PropertyGroup>
-		<ContractDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '..', '..', 'libs', 'api-client'))</ContractDir>
+		<ContractDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '..', '..', '..', 'libs', 'api-client'))</ContractDir>
 		<OpenApiGenerateDocuments Condition="!Exists('$(ContractDir)')">false</OpenApiGenerateDocuments>
 		<OpenApiDocumentsDirectory>$(ContractDir)</OpenApiDocumentsDirectory>
 		<OpenApiGenerateDocumentsOptions>--file-name openapi</OpenApiGenerateDocumentsOptions>

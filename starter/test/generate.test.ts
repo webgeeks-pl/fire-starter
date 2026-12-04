@@ -274,6 +274,17 @@ describe.each(Object.entries(variants))('%s', (_, input) => {
 		}
 	});
 
+	it('keeps every app in apps/, and points there', () => {
+		for (const app of input.apps) {
+			// Route("api/…") is a URL in C#, not a folder.
+			const outside = new RegExp(`(^|[^\\w./@-])(?<!Route\\(")${app.name}/`);
+			for (const [path, content] of files) {
+				expect(path).not.toMatch(new RegExp(`^${app.name}/`));
+				expect(content, path).not.toMatch(outside);
+			}
+		}
+	});
+
 	it('writes valid JSON', () => {
 		for (const [path, content] of files) {
 			if (path.endsWith('.json') && !path.includes('tsconfig')) {
@@ -341,10 +352,10 @@ describe('react', () => {
 	const alone = generate(variants['react only']!).render();
 
 	it('copies shadcn/ui components only when chosen', () => {
-		expect(withShadcn.has('web/src/components/ui/button.tsx')).toBe(true);
-		expect(withShadcn.get('web/package.json')).toContain('radix-ui');
-		expect(plain.has('web/src/components/ui/button.tsx')).toBe(false);
-		expect(plain.get('web/package.json')).not.toContain('tailwindcss');
+		expect(withShadcn.has('apps/web/src/components/ui/button.tsx')).toBe(true);
+		expect(withShadcn.get('apps/web/package.json')).toContain('radix-ui');
+		expect(plain.has('apps/web/src/components/ui/button.tsx')).toBe(false);
+		expect(plain.get('apps/web/package.json')).not.toContain('tailwindcss');
 	});
 
 	it('uses the Angular parser only for Angular templates', () => {
@@ -352,10 +363,10 @@ describe('react', () => {
 	});
 
 	it('calls the API only when there is one', () => {
-		expect(withShadcn.has('web/src/app/api-client.ts')).toBe(true);
-		expect(alone.has('web/src/app/api-client.ts')).toBe(false);
-		expect(alone.get('web/vite.config.ts')).not.toContain('proxy');
-		expect(alone.get('web/package.json')).not.toContain('@tanstack/react-query');
+		expect(withShadcn.has('apps/web/src/app/api-client.ts')).toBe(true);
+		expect(alone.has('apps/web/src/app/api-client.ts')).toBe(false);
+		expect(alone.get('apps/web/vite.config.ts')).not.toContain('proxy');
+		expect(alone.get('apps/web/package.json')).not.toContain('@tanstack/react-query');
 	});
 
 	it('lints .tsx files in the pre-commit hook', () => {
@@ -377,30 +388,30 @@ describe('next.js', () => {
 		};
 		expect(geek.secrets.targets['web']).toMatchObject({
 			type: 'dotenv',
-			path: 'web/.env.local',
+			path: 'apps/web/.env.local',
 		});
-		expect(full.has('web/public/config.example.json')).toBe(false);
+		expect(full.has('apps/web/public/config.example.json')).toBe(false);
 		expect(full.get('.github/workflows/ci.yml')).not.toContain('config.json');
 	});
 
 	it('forwards /api to the API only when there is one', () => {
-		expect(full.get('web/next.config.ts')).toContain('rewrites');
-		expect(alone.get('web/next.config.ts')).not.toContain('rewrites');
+		expect(full.get('apps/web/next.config.ts')).toContain('rewrites');
+		expect(alone.get('apps/web/next.config.ts')).not.toContain('rewrites');
 	});
 
 	it('keeps next dev from writing its own AGENTS.md, and says the same in ours', () => {
 		const files = generate(variants['next.js with shadcn/ui']!).render();
-		expect(files.get('web/next.config.ts')).toContain('agentRules: false');
-		expect(files.get('AGENTS.md')).toContain('web/node_modules/next/dist/docs/');
+		expect(files.get('apps/web/next.config.ts')).toContain('agentRules: false');
+		expect(files.get('AGENTS.md')).toContain('apps/web/node_modules/next/dist/docs/');
 	});
 
 	it('starts the dev server, not the production one', () => {
 		expect(full.get('geek.json')).toContain('pnpm --filter web dev');
-		expect(full.get('web/playwright.config.ts')).toContain("command: 'pnpm dev'");
+		expect(full.get('apps/web/playwright.config.ts')).toContain("command: 'pnpm dev'");
 	});
 
 	it('marks shadcn/ui for server components', () => {
-		expect(JSON.parse(full.get('web/components.json')!)).toMatchObject({ rsc: true });
+		expect(JSON.parse(full.get('apps/web/components.json')!)).toMatchObject({ rsc: true });
 	});
 });
 
@@ -477,22 +488,22 @@ describe('auth', () => {
 	});
 
 	it('signs in in the browser for single-page apps', () => {
-		expect(reactSupabase.get('web/package.json')).toContain('@supabase/supabase-js');
-		expect(reactSupabase.has('web/src/app/features/sign-in/sign-in-page.tsx')).toBe(true);
-		expect(reactSupabase.get('web/src/app/api-client.ts')).toContain('Authorization');
-		expect(JSON.parse(ngOidc.get('web/public/config.example.json')!).auth.clientId).toBe(
+		expect(reactSupabase.get('apps/web/package.json')).toContain('@supabase/supabase-js');
+		expect(reactSupabase.has('apps/web/src/app/features/sign-in/sign-in-page.tsx')).toBe(true);
+		expect(reactSupabase.get('apps/web/src/app/api-client.ts')).toContain('Authorization');
+		expect(JSON.parse(ngOidc.get('apps/web/public/config.example.json')!).auth.clientId).toBe(
 			'demo-shop-web',
 		);
 	});
 
 	it('keeps tokens on the server in Next.js', () => {
-		expect(nextOidc.has('web/src/app/api/[...path]/route.ts')).toBe(true);
-		expect(nextOidc.get('web/next.config.ts')).not.toContain('rewrites');
-		expect(nextOidc.get('web/src/proxy.ts')).toContain('refreshSession');
-		expect(nextOidc.get('web/.env.example')).toContain('SESSION_SECRET=');
-		expect(nextSupabase.get('web/src/proxy.ts')).toContain('getClaims');
+		expect(nextOidc.has('apps/web/src/app/api/[...path]/route.ts')).toBe(true);
+		expect(nextOidc.get('apps/web/next.config.ts')).not.toContain('rewrites');
+		expect(nextOidc.get('apps/web/src/proxy.ts')).toContain('refreshSession');
+		expect(nextOidc.get('apps/web/.env.example')).toContain('SESSION_SECRET=');
+		expect(nextSupabase.get('apps/web/src/proxy.ts')).toContain('getClaims');
 		// No example in a clean project, so no pages to guard.
-		expect(nextSupabase.get('web/src/proxy.ts')).toContain('signInFirst: RegExp[] = []');
+		expect(nextSupabase.get('apps/web/src/proxy.ts')).toContain('signInFirst: RegExp[] = []');
 	});
 
 	it('documents sign-in', () => {
@@ -503,7 +514,7 @@ describe('auth', () => {
 
 	it('leaves sign-in out without an API to protect', () => {
 		const files = render('sign-in without an API');
-		expect(files.get('web/package.json')).not.toContain('oidc-client-ts');
+		expect(files.get('apps/web/package.json')).not.toContain('oidc-client-ts');
 		expect(files.has('docs/auth.md')).toBe(false);
 	});
 });
@@ -517,15 +528,17 @@ describe('package managers', () => {
 	const pkg = (files: Map<string, string>) => JSON.parse(files.get('package.json')!);
 
 	it('declares workspaces the way each one reads them', () => {
-		expect(pnpm.get('pnpm-workspace.yaml')).toContain('- web');
-		expect(pkg(npm).workspaces).toEqual(['web', 'libs/*']);
+		expect(pnpm.get('pnpm-workspace.yaml')).toContain('- apps/web');
+		expect(pkg(npm).workspaces).toEqual(['apps/web', 'libs/*']);
 		expect(npm.has('pnpm-workspace.yaml')).toBe(false);
 		expect(yarn.get('.yarnrc.yml')).toContain('nodeLinker: node-modules');
 	});
 
 	it('links the API client with a version npm understands', () => {
-		expect(npm.get('web/package.json')).toContain('"@demo-shop/api-client": "*"');
-		expect(yarn.get('web/package.json')).toContain('"@demo-shop/api-client": "workspace:*"');
+		expect(npm.get('apps/web/package.json')).toContain('"@demo-shop/api-client": "*"');
+		expect(yarn.get('apps/web/package.json')).toContain(
+			'"@demo-shop/api-client": "workspace:*"',
+		);
 	});
 
 	it('switches the hooks on after install, which Yarn only runs as postinstall', () => {
@@ -550,9 +563,9 @@ describe('package managers', () => {
 			expect(files.get('.githooks/pre-commit.d/30-prettier'), name).not.toContain('pnpm');
 			expect(JSON.parse(files.get('geek.json')!).packageManager).toBe(name);
 		}
-		expect(npm.get('justfile')).toContain('npm run build -w web');
+		expect(npm.get('justfile')).toContain('npm run build -w apps/web');
 		expect(bun.get('.github/workflows/ci.yml')).toContain('oven-sh/setup-bun');
-		expect(yarn.get('web/angular.json')).toContain('"packageManager": "yarn"');
+		expect(yarn.get('apps/web/angular.json')).toContain('"packageManager": "yarn"');
 	});
 });
 
@@ -580,7 +593,7 @@ describe('deploying', () => {
 		parseYaml(files.get('deploy/compose.yaml')!, { merge: true });
 
 	it('builds the API and runs it with its database behind the proxy', () => {
-		expect(server.get('api/Dockerfile')).toContain('dotnet ef migrations bundle');
+		expect(server.get('apps/api/Dockerfile')).toContain('dotnet ef migrations bundle');
 		const services = compose(server).services;
 		expect(Object.keys(services).sort()).toEqual(['api', 'backup', 'db', 'migrate', 'web']);
 		expect(services.migrate.profiles).toEqual(['migrate']);
@@ -593,7 +606,7 @@ describe('deploying', () => {
 
 	it('hands the API its secrets without writing them to disk', () => {
 		expect(compose(server).secrets.api.environment).toBe('API_SECRETS');
-		expect(server.get('api/src/DemoShop.Api/Program.cs')).toContain('/run/secrets/api');
+		expect(server.get('apps/api/src/DemoShop.Api/Program.cs')).toContain('/run/secrets/api');
 	});
 
 	it('deploys staging and production on their own runners', () => {
@@ -653,7 +666,7 @@ describe('deploying', () => {
 
 	it('is optional', () => {
 		expect(none.has('deploy/compose.yaml')).toBe(false);
-		expect(none.get('api/src/DemoShop.Api/Program.cs')).not.toContain('/run/secrets');
+		expect(none.get('apps/api/src/DemoShop.Api/Program.cs')).not.toContain('/run/secrets');
 	});
 });
 
@@ -670,10 +683,10 @@ describe('deploying frontends', () => {
 		expect(web.labels).toContain(
 			'traefik.http.routers.demo-shop-${ENVIRONMENT}-web.rule=Host(`${DOMAIN:?}`)',
 		);
-		expect(files.get('web/Dockerfile')).toContain(
-			'COPY --from=build /src/web/dist/web/browser /srv',
+		expect(files.get('apps/web/Dockerfile')).toContain(
+			'COPY --from=build /src/apps/web/dist/web/browser /srv',
 		);
-		expect(files.get('web/Caddyfile')).toContain('try_files {path} /index.html');
+		expect(files.get('apps/web/Caddyfile')).toContain('try_files {path} /index.html');
 		expect(Object.keys(workflow(files).jobs)).toEqual(['settings', 'server']);
 	});
 
@@ -688,7 +701,7 @@ describe('deploying frontends', () => {
 		expect(steps).toContain('$API_URL/api/:path*');
 		// Angular builds one folder deeper than Vercel's Angular preset looks.
 		expect(steps).toContain('\\"outputDirectory\\": \\"dist/web/browser\\"');
-		expect(steps).toContain('{\\"rootDirectory\\": \\"web\\"}');
+		expect(steps).toContain('{\\"rootDirectory\\": \\"apps/web\\"}');
 		expect(jobs.web.env.VERCEL_PROJECT_ID).toBe('${{ vars.WEB_VERCEL_PROJECT_ID }}');
 	});
 
@@ -698,8 +711,8 @@ describe('deploying frontends', () => {
 		expect(steps).toContain(
 			'--name \\"demo-shop-web-$ENVIRONMENT\\" --var \\"API_URL:$API_URL\\"',
 		);
-		expect(files.get('web/wrangler.jsonc')).toContain('"run_worker_first": ["/api/*"]');
-		expect(files.get('web/cloudflare/worker.js')).toContain('env.API_URL');
+		expect(files.get('apps/web/wrangler.jsonc')).toContain('"run_worker_first": ["/api/*"]');
+		expect(files.get('apps/web/cloudflare/worker.js')).toContain('env.API_URL');
 	});
 
 	it('gives a second site on the server its own domain, and the API answers on both', () => {
@@ -712,7 +725,7 @@ describe('deploying frontends', () => {
 			'(Host(`${DOMAIN:?}`) || Host(`${SITE_DOMAIN:?}`))',
 		);
 		expect(services.site.build.secrets).toEqual(['site']);
-		expect(files.get('site/Dockerfile')).toContain(
+		expect(files.get('apps/site/Dockerfile')).toContain(
 			'node deploy/env-file.mjs /run/secrets/site',
 		);
 	});
@@ -726,9 +739,9 @@ describe('deploying frontends', () => {
 			'traefik.http.routers.demo-shop-${ENVIRONMENT}-shop.rule=Host(`${SHOP_DOMAIN:?}`)',
 		);
 		expect(services.api.labels.join()).not.toContain('SHOP_DOMAIN');
-		expect(files.get('shop/next.config.ts')).toContain("output: 'standalone'");
-		expect(files.get('shop/Dockerfile')).toContain(
-			'CMD ["node", "--import", "./load-secrets.mjs", "shop/server.js"]',
+		expect(files.get('apps/shop/next.config.ts')).toContain("output: 'standalone'");
+		expect(files.get('apps/shop/Dockerfile')).toContain(
+			'CMD ["node", "--import", "./load-secrets.mjs", "apps/shop/server.js"]',
 		);
 		expect(files.has('deploy/load-secrets.mjs')).toBe(true);
 	});
@@ -738,14 +751,14 @@ describe('deploying frontends', () => {
 		const steps = JSON.stringify(workflow(files).jobs.shop.steps);
 		expect(steps).toContain('node deploy/vercel-env.mjs <<< \\"$SHOP_SECRETS\\" | xargs -0');
 		expect(steps).toContain('{ \\"framework\\": \\"nextjs\\" }');
-		expect(files.get('shop/next.config.ts')).not.toContain('standalone');
+		expect(files.get('apps/shop/next.config.ts')).not.toContain('standalone');
 	});
 
 	it('deploys a site with no API', () => {
 		const files = generate(variants['astro site alone']!).render();
 		expect(Object.keys(compose(files).services)).toEqual(['site']);
 		expect(files.get('.github/workflows/deploy.yml')).toContain('"https://$DOMAIN/"');
-		expect(files.has('api/Dockerfile')).toBe(false);
+		expect(files.has('apps/api/Dockerfile')).toBe(false);
 	});
 });
 
@@ -767,28 +780,32 @@ describe('spartan ui', () => {
 	const plain = generate(variants['angular without a component library']!).render();
 
 	it('copies the components and maps their import paths', () => {
-		expect(spartan.has('web/libs/ui/button/src/lib/hlm-button.ts')).toBe(true);
-		const tsconfig = JSON.parse(spartan.get('web/tsconfig.json')!);
+		expect(spartan.has('apps/web/libs/ui/button/src/lib/hlm-button.ts')).toBe(true);
+		const tsconfig = JSON.parse(spartan.get('apps/web/tsconfig.json')!);
 		expect(tsconfig.compilerOptions.paths['@spartan-ng/helm/field']).toEqual([
 			'./libs/ui/field/src/index.ts',
 		]);
-		expect(JSON.parse(spartan.get('web/tsconfig.app.json')!).include).toContain(
+		expect(JSON.parse(spartan.get('apps/web/tsconfig.app.json')!).include).toContain(
 			'libs/ui/**/src/**/*.ts',
 		);
-		expect(plain.has('web/libs/ui/button/src/lib/hlm-button.ts')).toBe(false);
-		expect(JSON.parse(plain.get('web/tsconfig.json')!).compilerOptions.paths).toBeUndefined();
+		expect(plain.has('apps/web/libs/ui/button/src/lib/hlm-button.ts')).toBe(false);
+		expect(
+			JSON.parse(plain.get('apps/web/tsconfig.json')!).compilerOptions.paths,
+		).toBeUndefined();
 	});
 
 	it('uses the components in the example', () => {
-		expect(spartan.get('web/src/app/features/products/product-form.ts')).toContain(
+		expect(spartan.get('apps/web/src/app/features/products/product-form.ts')).toContain(
 			'<hlm-field>',
 		);
-		expect(plain.get('web/src/app/features/products/product-form.ts')).not.toContain('hlm');
+		expect(plain.get('apps/web/src/app/features/products/product-form.ts')).not.toContain(
+			'hlm',
+		);
 	});
 
 	it('styles with the Spartan theme', () => {
-		expect(spartan.get('web/src/styles.css')).toContain('hlm-tailwind-preset.css');
-		expect(spartan.get('web/src/app/app.config.ts')).toContain('provideSpartanHlm()');
+		expect(spartan.get('apps/web/src/styles.css')).toContain('hlm-tailwind-preset.css');
+		expect(spartan.get('apps/web/src/app/app.config.ts')).toContain('provideSpartanHlm()');
 	});
 
 	it('can add more components, and keeps Nx out of the way', () => {
@@ -805,28 +822,28 @@ describe('astro', () => {
 	const sanity = generate(variants['astro with sanity, next to an API']!).render();
 
 	it('wires only the chosen CMS', () => {
-		expect(sveltia.has('web/public/admin/config.yml')).toBe(true);
+		expect(sveltia.has('apps/web/public/admin/config.yml')).toBe(true);
 		expect(sveltia.has('.pages.yml')).toBe(false);
-		expect(pages.get('.pages.yml')).toContain('path: web/src/content/posts');
-		expect(pages.has('web/public/admin/index.html')).toBe(false);
-		expect(sanity.get('web/astro.config.mjs')).toContain("studioBasePath: '/admin'");
-		expect(sanity.has('web/src/content.config.ts')).toBe(false);
+		expect(pages.get('.pages.yml')).toContain('path: apps/web/src/content/posts');
+		expect(pages.has('apps/web/public/admin/index.html')).toBe(false);
+		expect(sanity.get('apps/web/astro.config.mjs')).toContain("studioBasePath: '/admin'");
+		expect(sanity.has('apps/web/src/content.config.ts')).toBe(false);
 	});
 
 	it('pins the Sveltia script with an integrity hash', () => {
-		expect(sveltia.get('web/public/admin/index.html')).toMatch(
+		expect(sveltia.get('apps/web/public/admin/index.html')).toMatch(
 			/@sveltia\/cms@\d+\.\d+\.\d+.*\n.*integrity="sha384-/,
 		);
 	});
 
 	it('adds sample posts only to the example', () => {
-		expect(sveltia.has('web/src/content/posts/hello-world.md')).toBe(true);
-		expect(pages.has('web/src/content/posts/hello-world.md')).toBe(false);
+		expect(sveltia.has('apps/web/src/content/posts/hello-world.md')).toBe(true);
+		expect(pages.has('apps/web/src/content/posts/hello-world.md')).toBe(false);
 	});
 
 	it("doesn't generate the API contract for a CMS site", () => {
 		expect(sanity.has('libs/api-client/package.json')).toBe(false);
-		expect(sanity.get('web/package.json')).not.toContain('api-client');
+		expect(sanity.get('apps/web/package.json')).not.toContain('api-client');
 	});
 
 	it('formats .astro files with the Astro plugin, before the Tailwind one', () => {
@@ -836,7 +853,7 @@ describe('astro', () => {
 	});
 
 	it('leaves the Sanity project ID for the team to fill in', () => {
-		expect(sanity.get('web/.env.example')).toMatch(/^PUBLIC_SANITY_PROJECT_ID=$/m);
+		expect(sanity.get('apps/web/.env.example')).toMatch(/^PUBLIC_SANITY_PROJECT_ID=$/m);
 	});
 });
 

@@ -1,7 +1,7 @@
-import type { PackageManager } from './model.ts';
+import { appDir, type PackageManager } from './model.ts';
 import { node } from './versions.ts';
 
-/** A workspace package: the name in its package.json, and its folder when that isn't the same (apps' is). */
+/** A workspace package: the name in its package.json, and its folder when it isn't an app's (apps/<name>). */
 export type WorkspacePackage = { name: string; dir?: string };
 
 /** Every command the generated project runs through its JavaScript package manager. */
@@ -45,7 +45,7 @@ const pms: Record<PackageManager, Pm> = {
 		run: (pkg, script, args) => join(`pnpm --filter ${pkg.name} ${script}`, args),
 		runHere: (script) => `pnpm ${script}`,
 		exec: (command) => `pnpm exec ${command}`,
-		execIn: (pkg, command) => `pnpm --dir ${pkg.dir ?? pkg.name} exec ${command}`,
+		execIn: (pkg, command) => `pnpm --dir ${pkg.dir ?? appDir(pkg)} exec ${command}`,
 		dlx: (command) => `pnpm dlx ${command}`,
 		outdated: 'pnpm outdated -r',
 		audit: 'pnpm audit --prod',
@@ -63,11 +63,11 @@ const pms: Record<PackageManager, Pm> = {
 		ciInstall: 'npm ci',
 		// npm passes flags to the script only after --.
 		run: (pkg, script, args) =>
-			join(`npm run ${script} -w ${pkg.dir ?? pkg.name}`, args && `-- ${args}`),
+			join(`npm run ${script} -w ${pkg.dir ?? appDir(pkg)}`, args && `-- ${args}`),
 		runHere: (script) => `npm run ${script}`,
 		// --no: fail instead of downloading something that should have been installed.
 		exec: (command) => `npm exec --no -- ${command}`,
-		execIn: (pkg, command) => `npm exec -w ${pkg.dir ?? pkg.name} --no -- ${command}`,
+		execIn: (pkg, command) => `npm exec -w ${pkg.dir ?? appDir(pkg)} --no -- ${command}`,
 		dlx: (command) => `npx --yes ${command}`,
 		outdated: 'npm outdated --workspaces --include-workspace-root',
 		audit: 'npm audit --omit=dev',
@@ -101,10 +101,10 @@ const pms: Record<PackageManager, Pm> = {
 		workspaceDependency: 'workspace:*',
 		install: 'bun install',
 		ciInstall: 'bun install --frozen-lockfile',
-		run: (pkg, script, args) => join(`bun run --cwd ${pkg.dir ?? pkg.name} ${script}`, args),
+		run: (pkg, script, args) => join(`bun run --cwd ${pkg.dir ?? appDir(pkg)} ${script}`, args),
 		runHere: (script) => `bun run ${script}`,
 		exec: (command) => `bun run ${command}`,
-		execIn: (pkg, command) => `bun run --cwd ${pkg.dir ?? pkg.name} ${command}`,
+		execIn: (pkg, command) => `bun run --cwd ${pkg.dir ?? appDir(pkg)} ${command}`,
 		dlx: (command) => `bunx ${command}`,
 		outdated: "bun outdated --filter='*'",
 		audit: 'bun audit --prod',

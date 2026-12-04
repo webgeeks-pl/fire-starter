@@ -1,6 +1,7 @@
 import type { Context } from '../context.ts';
 import { argv } from '../package-manager.ts';
 import { node } from '../versions.ts';
+import { appDir } from '../model.ts';
 
 export function root(ctx: Context): void {
 	const { project } = ctx;
@@ -51,7 +52,7 @@ export function root(ctx: Context): void {
 			'.prettierrc',
 			prettierConfig(
 				tailwind,
-				angularApps.map((app) => app.name),
+				angularApps.map(appDir),
 				ctx.frontends.some((app) => app.framework === 'astro'),
 			),
 		);
@@ -63,6 +64,8 @@ export function root(ctx: Context): void {
 				'**/dist/',
 				'**/.angular/',
 				'**/.next/',
+				// Next.js rewrites it on each build; prettier reads only the root ignore files, not the app's.
+				'**/next-env.d.ts',
 				'**/.astro/',
 				'**/bin/',
 				'**/obj/',
@@ -107,7 +110,7 @@ function addPackageJson(ctx: Context): void {
 		devDependencies,
 	});
 
-	const packages = [...ctx.frontends.map((app) => app.name), ...(ctx.contract ? ['libs/*'] : [])];
+	const packages = [...ctx.frontends.map(appDir), ...(ctx.contract ? ['libs/*'] : [])];
 	if (ctx.pm.name !== 'pnpm') {
 		project.mergeJson('package.json', { workspaces: packages });
 	}

@@ -1,5 +1,6 @@
 import type { Context } from '../context.ts';
 import { argv } from '../package-manager.ts';
+import { appDir } from '../model.ts';
 
 export function ai(ctx: Context): void {
 	if (!ctx.answers.extras.ai) {
@@ -13,7 +14,7 @@ export function ai(ctx: Context): void {
 		solution: ctx.csharp.solution,
 		apiDir: backend ? ctx.csharp.projectDir(backend) : '',
 		apiTestsDir: backend ? ctx.csharp.testsDir(backend) : '',
-		webDir: web?.name ?? '',
+		webDir: web ? appDir(web) : '',
 		contractPackage: `@${ctx.answers.name}/api-client`,
 		// Commands in the skills, spelled for the chosen package manager.
 		webTest: web ? ctx.pm.run(web, 'test') : '',
@@ -110,12 +111,12 @@ function agents(ctx: Context): string {
 	const layout: string[] = [];
 	for (const app of ctx.frontends) {
 		layout.push(
-			`| \`${app.name}/\` | ${{ angular: 'Angular', react: 'React', next: 'Next.js', astro: 'Astro' }[app.framework]} app (port ${ctx.ports.get(app.name)}) |`,
+			`| \`${appDir(app)}/\` | ${{ angular: 'Angular', react: 'React', next: 'Next.js', astro: 'Astro' }[app.framework]} app (port ${ctx.ports.get(app.name)}) |`,
 		);
 	}
 	for (const app of ctx.backends) {
 		layout.push(
-			`| \`${app.name}/\` | ASP.NET API (port ${ctx.ports.get(app.name)}): \`src/${ctx.csharp.projectName(app)}\`, tests in \`tests/\` |`,
+			`| \`${appDir(app)}/\` | ASP.NET API (port ${ctx.ports.get(app.name)}): \`src/${ctx.csharp.projectName(app)}\`, tests in \`tests/\` |`,
 		);
 	}
 	if (ctx.contract) {
@@ -170,7 +171,7 @@ function nextRule(ctx: Context): string {
 		return '';
 	}
 	return `- Next.js here is likely newer than what you know: APIs, conventions and file names may differ. Before writing
-  Next.js code, read the guide for it in \`${next.name}/node_modules/next/dist/docs/\` (\`index.md\` lists them) and heed
+  Next.js code, read the guide for it in \`${appDir(next)}/node_modules/next/dist/docs/\` (\`index.md\` lists them) and heed
   deprecation notices.
 `;
 }
@@ -181,7 +182,7 @@ function verifySkill(ctx: Context): string {
 	if (backend) {
 		const dir = ctx.csharp.projectDir(backend);
 		rows.push(
-			`| \`${backend.name}/**/*.cs\` | \`dotnet build ${dir} -nologo -v quiet\` | ${ctx.contract ? 'Also regenerates `libs/api-client/openapi.json`' : ''} |`,
+			`| \`${appDir(backend)}/**/*.cs\` | \`dotnet build ${dir} -nologo -v quiet\` | ${ctx.contract ? 'Also regenerates `libs/api-client/openapi.json`' : ''} |`,
 		);
 		if (ctx.answers.extras.tests) {
 			rows.push(
@@ -202,14 +203,14 @@ function verifySkill(ctx: Context): string {
 	for (const app of ctx.frontends) {
 		if (app.framework === 'angular') {
 			rows.push(
-				`| \`${app.name}/**/*.ts,html\` | \`cd ${app.name} && ${ctx.pm.exec('ng lint')}\`, then \`${ctx.pm.exec('ng test --watch=false')}\` | Lint allows zero warnings |`,
+				`| \`${appDir(app)}/**/*.ts,html\` | \`cd ${appDir(app)} && ${ctx.pm.exec('ng lint')}\`, then \`${ctx.pm.exec('ng test --watch=false')}\` | Lint allows zero warnings |`,
 			);
 			rows.push(
 				`| ${app.name} routes, config or types | \`${ctx.pm.run(app, 'build')}\` | Catches strict template errors |`,
 			);
 		} else {
 			rows.push(
-				`| \`${app.name}/**/*.ts,tsx\` | \`${ctx.pm.run(app, 'lint')}\`, then \`${ctx.pm.run(app, 'test')}\` | Lint allows zero warnings |`,
+				`| \`${appDir(app)}/**/*.ts,tsx\` | \`${ctx.pm.run(app, 'lint')}\`, then \`${ctx.pm.run(app, 'test')}\` | Lint allows zero warnings |`,
 			);
 			rows.push(
 				`| ${app.name} routes, config or types | \`${ctx.pm.run(app, 'build')}\` | Runs the type checker, which tests don't |`,

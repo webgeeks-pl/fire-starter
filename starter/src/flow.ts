@@ -2,6 +2,7 @@ import * as p from '@clack/prompts';
 import pc from 'picocolors';
 import type { UserConfig } from './config.ts';
 import {
+	appDir,
 	type AngularApp,
 	type Answers,
 	type App,
@@ -525,7 +526,7 @@ async function askHosting(answers: Answers, initial: Hosting): Promise<Hosting> 
 		}
 		frontends[app.name] = await ask(
 			p.select({
-				message: `Where should ${app.name}/ run in staging and production?`,
+				message: `Where should ${appDir(app)}/ run in staging and production?`,
 				initialValue: frontendHost(answers, app),
 				options: [
 					{
@@ -633,7 +634,7 @@ export function summary(answers: Answers): string {
 	const lines = [
 		['Project', answers.name],
 		['Start with', answers.content === 'example' ? 'An example' : 'Clean'],
-		...answers.apps.map((app) => [`${app.name}/`, describeApp(app)]),
+		...answers.apps.map((app) => [`${appDir(app)}/`, describeApp(app)]),
 		[
 			'Database',
 			answers.databases.length > 0
@@ -709,7 +710,7 @@ async function edit(env: FlowEnvironment, answers: Answers): Promise<void> {
 				{ value: 'content', label: 'Start with' },
 				...answers.apps.map((app, index) => ({
 					value: `app:${index}`,
-					label: `App ${app.name}/`,
+					label: `App ${appDir(app)}/`,
 				})),
 				{ value: 'add', label: 'Add an app' },
 				...(answers.apps.length > 1 ? [{ value: 'remove', label: 'Remove an app' }] : []),

@@ -1,6 +1,6 @@
 import type { Context } from '../context.ts';
 import type { Pm } from '../package-manager.ts';
-import type { FrontendApp } from '../model.ts';
+import { appDir, type FrontendApp } from '../model.ts';
 
 export function hooks(ctx: Context): void {
 	if (!ctx.answers.extras.hooks) {
@@ -15,7 +15,7 @@ export function hooks(ctx: Context): void {
 		for (const app of ctx.frontends) {
 			project.addFile(
 				`.githooks/pre-commit.d/40-eslint-${app.name}`,
-				eslintCheck(ctx.pm, app.name, lintedExtensions[app.framework]),
+				eslintCheck(ctx.pm, appDir(app), lintedExtensions[app.framework]),
 			);
 		}
 	}
@@ -124,7 +124,7 @@ fi
 function contractCheck(ctx: Context): string {
 	const backend = ctx.backends[0]!;
 	const apiDir = ctx.csharp.projectDir(backend);
-	const csharpPattern = `^${backend.name}/src/.+\\.(cs|csproj)$`;
+	const csharpPattern = `^${appDir(backend)}/src/.+\\.(cs|csproj)$`;
 	return `# A C# change can change the API, and the frontend must see that in the same commit, or main breaks in between.
 printf '%s\\n' "$STAGED_FILES" | grep -qE '${csharpPattern}' || exit 0
 command -v dotnet >/dev/null 2>&1 || exit 0

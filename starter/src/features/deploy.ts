@@ -1,5 +1,5 @@
 import type { Context } from '../context.ts';
-import { type AspnetApp, type FrontendApp, deploys, frontendHost } from '../model.ts';
+import { appDir, type AspnetApp, type FrontendApp, deploys, frontendHost } from '../model.ts';
 import { node, images, deployTools } from '../versions.ts';
 import { actions, setupSteps } from './ci.ts';
 
@@ -72,8 +72,8 @@ function isNext(app: FrontendApp): boolean {
 /** Where a frontend's build ends up, from the repository root. */
 function buildOutput(app: FrontendApp): string {
 	return app.framework === 'angular'
-		? `${app.name}/dist/${app.name}/browser`
-		: `${app.name}/dist`;
+		? `${appDir(app)}/dist/${app.name}/browser`
+		: `${appDir(app)}/dist`;
 }
 
 /** The Dockerfiles built on the servers, for CI to check before a promotion. */
@@ -82,7 +82,7 @@ export function serverDockerfiles(ctx: Context): string[] {
 		return [];
 	}
 	return [...ctx.backends.slice(0, 1), ...serverFrontends(ctx)].map(
-		(app) => `${app.name}/Dockerfile`,
+		(app) => `${appDir(app)}/Dockerfile`,
 	);
 }
 
@@ -93,19 +93,19 @@ export function deploy(ctx: Context): void {
 	const api = ctx.backends[0];
 	const { project } = ctx;
 	if (api) {
-		project.addFile(`${api.name}/Dockerfile`, dockerfile(ctx, api));
+		project.addFile(`${appDir(api)}/Dockerfile`, dockerfile(ctx, api));
 	}
 	for (const { app, host } of frontends(ctx)) {
 		if (host === 'server' && isNext(app)) {
-			project.addFile(`${app.name}/Dockerfile`, nextDockerfile(ctx, app));
+			project.addFile(`${appDir(app)}/Dockerfile`, nextDockerfile(ctx, app));
 		} else if (host === 'server') {
-			project.addFile(`${app.name}/Dockerfile`, frontendDockerfile(ctx, app));
-			project.addFile(`${app.name}/Caddyfile`, caddyfile(app));
+			project.addFile(`${appDir(app)}/Dockerfile`, frontendDockerfile(ctx, app));
+			project.addFile(`${appDir(app)}/Caddyfile`, caddyfile(app));
 		}
 		if (host === 'cloudflare') {
-			project.addFile(`${app.name}/wrangler.jsonc`, wranglerConfig(ctx, app));
+			project.addFile(`${appDir(app)}/wrangler.jsonc`, wranglerConfig(ctx, app));
 			if (api && isSpa(app)) {
-				project.addFile(`${app.name}/cloudflare/worker.js`, cloudflareWorker);
+				project.addFile(`${appDir(app)}/cloudflare/worker.js`, cloudflareWorker);
 			}
 		}
 	}
@@ -177,7 +177,7 @@ function frontendDockerfile(ctx: Context, app: FrontendApp): string {
 		? `RUN ${build}`
 		: `# The site's settings from team-secrets, as the .env file Astro reads while building.
 RUN --mount=type=secret,id=${app.name},required=false \\
-    node deploy/env-file.mjs /run/secrets/${app.name} ${app.name}/.env.production && ${build}`;
+    node deploy/env-file.mjs /run/secrets/${app.name} ${appDir(app)}/.env.production && ${build}`;
 	return `# Built from the repository root (deploy/compose.yaml sets the context): the workspace installs as a whole.
 FROM ${images.node} AS build
 ${packageManagerSetup(ctx)}WORKDIR /src
@@ -187,7 +187,7 @@ ${buildStep}
 
 # Only the built files are served; Node and the packages stay behind in the build stage.
 FROM ${images.caddy}
-COPY ${app.name}/Caddyfile /etc/caddy/Caddyfile
+COPY ${appDir(app)}/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /src/${buildOutput(app)} /srv
 `;
 }
@@ -207,18 +207,18 @@ ENV NEXT_STANDALONE=1 NEXT_TELEMETRY_DISABLED=1${
 ENV API_URL=http://${api.name}:8080`
 			: ''
 	}
-RUN ${ctx.pm.run(app, 'build')} && mkdir -p ${app.name}/public
+RUN ${ctx.pm.run(app, 'build')} && mkdir -p ${appDir(app)}/public
 
 FROM ${images.node}
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000 SECRETS_FILE=/run/secrets/${app.name}
-COPY --from=build /src/${app.name}/.next/standalone ./
+COPY --from=build /src/${appDir(app)}/.next/standalone ./
 # The standalone build leaves the static files out: a CDN could serve them. Here the server does.
-COPY --from=build /src/${app.name}/.next/static ./${app.name}/.next/static
-COPY --from=build /src/${app.name}/public ./${app.name}/public
+COPY --from=build /src/${appDir(app)}/.next/static ./${appDir(app)}/.next/static
+COPY --from=build /src/${appDir(app)}/public ./${appDir(app)}/public
 COPY deploy/load-secrets.mjs ./
 USER node
-CMD ["node", "--import", "./load-secrets.mjs", "${app.name}/server.js"]
+CMD ["node", "--import", "./load-secrets.mjs", "${appDir(app)}/server.js"]
 `;
 }
 
@@ -248,7 +248,7 @@ ${
 
 function wranglerConfig(ctx: Context, app: FrontendApp): string {
 	const proxiesApi = Boolean(ctx.backends[0]) && isSpa(app);
-	const output = buildOutput(app).slice(app.name.length + 1);
+	const output = buildOutput(app).slice(appDir(app).length + 1);
 	const notFound = isSpa(app) ? 'single-page-application' : '404-page';
 	return `// Deploys the built ${isSpa(app) ? 'app' : 'site'} to Cloudflare Workers (.github/workflows/deploy.yml), as
 // ${ctx.answers.name}-${app.name}-<environment>. See docs/deploy.md.
@@ -561,7 +561,7 @@ function apiAnchor(ctx: Context, api: AspnetApp): string {
 	return `x-${api.name}: &${api.name}
   build:
     context: ..
-    dockerfile: ${api.name}/Dockerfile
+    dockerfile: ${appDir(api)}/Dockerfile
   image: ${ctx.answers.name}-${api.name}:\${ENVIRONMENT}
   environment:
 ${env.map((line) => `    ${line}`).join('\n')}
@@ -577,7 +577,7 @@ function nextService(ctx: Context, app: FrontendApp): string {
   ${app.name}:
     build:
       context: ..
-      dockerfile: ${app.name}/Dockerfile
+      dockerfile: ${appDir(app)}/Dockerfile
     image: ${ctx.answers.name}-${app.name}:\${ENVIRONMENT}
     restart: unless-stopped${
 		api
@@ -612,7 +612,7 @@ function frontendService(ctx: Context, app: FrontendApp): string {
   ${app.name}:
     build:
       context: ..
-      dockerfile: ${app.name}/Dockerfile${buildSecret}
+      dockerfile: ${appDir(app)}/Dockerfile${buildSecret}
     image: ${ctx.answers.name}-${app.name}:\${ENVIRONMENT}
     restart: unless-stopped${runtimeSecret}
     networks: [proxy]
@@ -764,7 +764,7 @@ function serverJob(ctx: Context): string {
 	const env = [...settingsEnv, ...composeSecrets.map((line) => line.trim())];
 	const what = [
 		api && (ctx.hasDatabase && databaseOnServer(ctx) ? 'API and database' : 'API'),
-		...sites.map((app) => `${app.name}/`),
+		...sites.map((app) => `${appDir(app)}/`),
 	].filter(Boolean);
 	return `
   # On GitHub's runners, so an environment that isn't set up yet is skipped right away: the server job would
@@ -843,9 +843,9 @@ function settingsStep(app: FrontendApp): string {
 	}
 	return isSpa(app)
 		? `      - name: Settings
-        run: printf '%s' "$${secret}" > ${app.name}/public/config.json`
+        run: printf '%s' "$${secret}" > ${appDir(app)}/public/config.json`
 		: `      - name: Settings
-        run: node deploy/env-file.mjs - ${app.name}/.env.production <<< "$${secret}"`;
+        run: node deploy/env-file.mjs - ${appDir(app)}/.env.production <<< "$${secret}"`;
 }
 
 function vercelJob(ctx: Context, app: FrontendApp): string {
@@ -865,12 +865,12 @@ function vercelJob(ctx: Context, app: FrontendApp): string {
 	// The build settings travel with the deploy, so whatever the Vercel project was created with doesn't matter.
 	const settings = [
 		`"framework": "${{ angular: 'angular', react: 'vite', next: 'nextjs', astro: 'astro' }[app.framework]}"`,
-		!isNext(app) && `"outputDirectory": "${buildOutput(app).slice(app.name.length + 1)}"`,
+		!isNext(app) && `"outputDirectory": "${buildOutput(app).slice(appDir(app).length + 1)}"`,
 		rewrites.length > 0 && `"rewrites": [${rewrites.join(', ')}]`,
 	].filter(Boolean);
 	return `
   ${app.name}:
-    name: ${app.name}/ on Vercel
+    name: ${appDir(app)}/ on Vercel
     runs-on: ubuntu-latest
     environment:
       name: \${{ github.ref_name }}
@@ -905,13 +905,13 @@ ${checkSettings([
 		: []),
 ])}
 ${setupSteps(ctx, '      ', true)}${settingsStep(app) ? `\n${settingsStep(app)}` : ''}
-      - name: Point the Vercel project at ${app.name}/
+      - name: Point the Vercel project at ${appDir(app)}/
         # Vercel builds a monorepo's app from the repository root, told which folder holds it. Set here, so the
         # project needs no setting up by hand.
         run: >-
           curl --fail --silent --show-error --output /dev/null --request PATCH
           --header "Authorization: Bearer $VERCEL_TOKEN" --header "Content-Type: application/json"
-          --data '{"rootDirectory": "${app.name}"}'
+          --data '{"rootDirectory": "${appDir(app)}"}'
           "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID"
       # Vercel's documented way to deploy from CI: its CLI builds, then uploads the result.
       - run: ${vercel('pull --yes --environment=production')}
@@ -922,7 +922,7 @@ ${setupSteps(ctx, '      ', true)}${settingsStep(app) ? `\n${settingsStep(app)}`
 				: ''
 		}
         run: |
-          cat > ${app.name}/vercel.json <<EOF
+          cat > ${appDir(app)}/vercel.json <<EOF
           { ${settings.join(', ')} }
           EOF
       - run: ${vercel('build --prod')}${
@@ -940,7 +940,7 @@ function cloudflareJob(ctx: Context, app: FrontendApp): string {
 	const proxiesApi = Boolean(ctx.backends[0]) && isSpa(app);
 	return `
   ${app.name}:
-    name: ${app.name}/ on Cloudflare
+    name: ${appDir(app)}/ on Cloudflare
     runs-on: ubuntu-latest
     environment:
       name: \${{ github.ref_name }}
@@ -972,7 +972,7 @@ ${checkSettings([
 ${setupSteps(ctx, '      ', true)}
 ${settingsStep(app)}
       - run: ${ctx.pm.run(app, 'build')}
-      - run: ${ctx.pm.dlx(`wrangler@${deployTools.wrangler} deploy --config ${app.name}/wrangler.jsonc --name "${ctx.answers.name}-${app.name}-$ENVIRONMENT"${proxiesApi ? ' --var "API_URL:$API_URL"' : ''}`)}
+      - run: ${ctx.pm.dlx(`wrangler@${deployTools.wrangler} deploy --config ${appDir(app)}/wrangler.jsonc --name "${ctx.answers.name}-${app.name}-$ENVIRONMENT"${proxiesApi ? ' --var "API_URL:$API_URL"' : ''}`)}
 `;
 }
 
@@ -1121,7 +1121,7 @@ function platformDocs(ctx: Context): string {
 		parts.push(`
 ## On Vercel
 
-${vercel.map(({ app }) => `\`${app.name}/\``).join(', ')}: GitHub Actions builds ${vercel.length > 1 ? 'them' : 'it'} with Vercel's CLI and uploads the result, so Vercel
+${vercel.map(({ app }) => `\`${appDir(app)}/\``).join(', ')}: GitHub Actions builds ${vercel.length > 1 ? 'them' : 'it'} with Vercel's CLI and uploads the result, so Vercel
 doesn't need access to the repository.${api ? ' Requests to `/api` are passed on to the API on your server: the app calls its own address and needs no CORS.' : ''}${vercel.some(({ app }) => isNext(app)) ? " A Next.js app gets its secrets from team-secrets as the deployment's environment variables." : ''}
 
 Once, on Vercel: create a token (**Account Settings → Tokens**) and note your team's ID (**Team Settings →
@@ -1137,7 +1137,7 @@ Its build settings come with each deploy, so there's nothing to set up in it. Ad
 		parts.push(`
 ## On Cloudflare
 
-${cloudflare.map(({ app }) => `\`${app.name}/\``).join(', ')}: GitHub Actions builds ${cloudflare.length > 1 ? 'them' : 'it'} and deploys ${cloudflare.length > 1 ? 'each' : 'it'} as a Worker with static assets
+${cloudflare.map(({ app }) => `\`${appDir(app)}/\``).join(', ')}: GitHub Actions builds ${cloudflare.length > 1 ? 'them' : 'it'} and deploys ${cloudflare.length > 1 ? 'each' : 'it'} as a Worker with static assets
 (\`wrangler.jsonc\` in the app), named \`${ctx.answers.name}-<app>-<environment>\`.${api && cloudflare.some(({ app }) => isSpa(app)) ? ' A few lines in `cloudflare/worker.js` pass requests to `/api` on to the API on your server, so the app calls its own address and needs no CORS.' : ''}
 
 Once, on Cloudflare: create an API token with the **Edit Cloudflare Workers** template and note your account ID
@@ -1159,7 +1159,7 @@ function environmentSettings(ctx: Context, staging: string): string {
 		for (const app of serverFrontends(ctx)) {
 			const variable = domainVariable(ctx, app);
 			if (variable !== 'DOMAIN') {
-				variables.push(`\`${variable}\`: the address of \`${app.name}/\``);
+				variables.push(`\`${variable}\`: the address of \`${appDir(app)}/\``);
 			}
 		}
 	}
@@ -1167,7 +1167,7 @@ function environmentSettings(ctx: Context, staging: string): string {
 		variables.push("`VERCEL_ORG_ID`: your Vercel team's ID");
 		for (const { app } of frontends(ctx).filter(({ host }) => host === 'vercel')) {
 			variables.push(
-				`\`${envName(app.name)}_VERCEL_PROJECT_ID\`: the ID of the ${staging} project for \`${app.name}/\` (its **Settings**)`,
+				`\`${envName(app.name)}_VERCEL_PROJECT_ID\`: the ID of the ${staging} project for \`${appDir(app)}/\` (its **Settings**)`,
 			);
 		}
 		secrets.push('`VERCEL_TOKEN`');
@@ -1209,10 +1209,10 @@ export function deployDoc(ctx: Context): {
 	const api = ctx.backends[0];
 	const [staging = 'staging', production = 'production'] = deployBranches(ctx);
 	const where = [
-		...(api ? [`| \`${api.name}/\` | your server |`] : []),
+		...(api ? [`| \`${appDir(api)}/\` | your server |`] : []),
 		...frontends(ctx).map(
 			({ app, host }) =>
-				`| \`${app.name}/\` | ${{ server: 'your server', vercel: 'Vercel', cloudflare: 'Cloudflare' }[host]} |`,
+				`| \`${appDir(app)}/\` | ${{ server: 'your server', vercel: 'Vercel', cloudflare: 'Cloudflare' }[host]} |`,
 		),
 	];
 	const serverRows = usesServer(ctx)
