@@ -16,6 +16,7 @@ export type UserConfig = {
 		repoUrl?: string;
 	};
 	skills?: {
+		/** Where skills come from; team-skills when unset, none when empty. */
 		repoUrl?: string;
 	};
 };

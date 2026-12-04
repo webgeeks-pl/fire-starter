@@ -34,6 +34,7 @@ import {
 	type SkillsCatalog,
 } from './model.ts';
 import { packageManager } from './package-manager.ts';
+import { teamSkills } from './versions.ts';
 import { validateProjectName } from './naming.ts';
 
 const help = `Usage: pnpm create @webgeeks-pl/starter [name] [options]
@@ -84,7 +85,7 @@ async function main(): Promise<void> {
 	const env: FlowEnvironment = {
 		config,
 		ghUser,
-		skills: await readSkillsCatalog(config.skills?.repoUrl),
+		skills: await readSkillsCatalog(config.skills?.repoUrl ?? teamSkills),
 		initialName: positionals[0],
 		checkName: (name) => checkName(name, config, ghUser),
 	};

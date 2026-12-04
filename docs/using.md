@@ -52,8 +52,7 @@ Things that mustn't be in a public npm package (GitHub accounts, collaborators, 
 ```json
 {
 	"github": { "owner": "team-account", "collaborators": ["friend"] },
-	"secrets": { "repoUrl": "git@github.com:team-account/team-secrets.git" },
-	"skills": { "repoUrl": "git@github.com:team-account/team-skills.git" }
+	"secrets": { "repoUrl": "git@github.com:team-account/team-secrets.git" }
 }
 ```
 
@@ -63,8 +62,11 @@ adds a second one): the starter accepts those for you.
 
 ## Skills for AI agents
 
-With AI tooling and a team-skills repository set, the starter asks which categories of skills the project uses:
-our own per framework, and third-party ones like design, motion or 3D. The ones matching your apps are ticked. In
-a `--config` file, `"skills": {"categories": ["motion"]}` picks them; without it you get the ticked ones.
+With AI tooling, the starter asks which categories of skills the project uses, from the public
+[team-skills](https://github.com/webgeeks-pl/team-skills) repository: our own per framework, and third-party ones like
+design, motion or 3D. The ones matching your apps are ticked. In a `--config` file,
+`"skills": {"categories": ["motion"]}` picks them; without it you get the ticked ones.
 
-The project commits only the choice, in `geek.json`, never the skills: see [geek](geek.md#skills).
+The project commits only the choice, in `geek.json`, never the skills: see [geek](geek.md#skills). To use your own
+skills repository instead, set `"skills": {"repoUrl": "<git url>"}` in your settings; an empty `repoUrl` turns
+skills off.

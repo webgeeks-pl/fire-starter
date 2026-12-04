@@ -117,3 +117,7 @@ export const geek = {
 	version: '0.5.0',
 	release: 'webgeeks-pl/fire-starter',
 } as const;
+
+// The skills new projects choose from. Public on purpose, like geek's releases; starter.json can point elsewhere,
+// or turn skills off with an empty repoUrl.
+export const teamSkills = 'https://github.com/webgeeks-pl/team-skills.git';
