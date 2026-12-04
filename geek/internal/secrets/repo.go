@@ -61,6 +61,19 @@ func (r *Repo) Fetch() error {
 		}
 		return nil
 	}
+	// One clone serves every project on the machine. If it came from another address, its secrets aren't this
+	// project's, and pulling wouldn't change that: it's moved aside, not deleted, in case it holds unpushed edits.
+	if current, _ := r.git("remote", "get-url", "origin"); strings.TrimSpace(current) != r.URL {
+		previous := r.Dir + ".previous"
+		if err := os.RemoveAll(previous); err != nil {
+			return err
+		}
+		if err := os.Rename(r.Dir, previous); err != nil {
+			return err
+		}
+		ui.Info("team-secrets was a copy of %s; moved it to %s and fetching %s.", strings.TrimSpace(current), previous, r.URL)
+		return r.Fetch()
+	}
 	if _, err := r.git("rev-parse", "-q", "--verify", "HEAD"); err != nil {
 		return nil // empty repository: nothing to pull yet
 	}

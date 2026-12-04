@@ -3,6 +3,9 @@ package secrets
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -95,5 +98,41 @@ func TestNewEnvironmentsGetTheirOwnDeployKey(t *testing.T) {
 	}
 	if publicKeyOf(first) != values["SSH_PUBLIC_KEY"] || bytes.Equal(first, second) {
 		t.Error("each environment should get a different key")
+	}
+}
+
+func TestACloneOfAnotherRepositoryIsReplaced(t *testing.T) {
+	dir := t.TempDir()
+	git := func(cwd string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = cwd
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	for _, name := range []string{"test", "real"} {
+		work := filepath.Join(dir, name+"-work")
+		git(dir, "init", "-q", "-b", "main", work)
+		if err := os.WriteFile(filepath.Join(work, "members.txt"), []byte(name+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		git(work, "add", "-A")
+		git(work, "commit", "-q", "-m", name)
+		git(dir, "clone", "-q", "--bare", work, filepath.Join(dir, name+".git"))
+	}
+	cache := filepath.Join(dir, "team-secrets")
+	git(dir, "clone", "-q", filepath.Join(dir, "test.git"), cache)
+
+	repo := &Repo{URL: filepath.Join(dir, "real.git"), Dir: cache}
+	if err := repo.Fetch(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(cache, "members.txt")); string(got) != "real\n" {
+		t.Errorf("still the other repository's files: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(cache+".previous", "members.txt")); err != nil {
+		t.Errorf("the old clone wasn't kept: %v", err)
 	}
 }
