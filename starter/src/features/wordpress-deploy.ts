@@ -130,6 +130,11 @@ ${copy(paths.plugin, `wp-content/plugins/${paths.slug}`, pluginExcludes)}
           ssh -F ~/.ssh/config site "set -e; cd $(printf %q "$SITE_PATH")
             $WP_CLI theme is-installed ${app.options.parentTheme} || $WP_CLI theme install ${app.options.parentTheme}
             $WP_CLI plugin activate ${paths.slug}; $WP_CLI theme activate ${paths.slug}; $WP_CLI cache flush"
+          # A template edited on the site is stored there and shown instead of ours, so our change to it won't appear.
+          edited=$(ssh -F ~/.ssh/config site "cd $(printf %q "$SITE_PATH") && $WP_CLI post list --post_type=wp_template,wp_template_part --field=post_name" | xargs)
+          if [ -n "$edited" ]; then
+            echo "::warning::Edited in this site's Site Editor, so it shows those instead of the theme's: $edited. Reset them there (Templates → … → Reset), after moving the edits into the theme if they should stay (docs/wordpress.md)."
+          fi
       - name: Forget the key
         if: always()
         run: rm -rf ~/.ssh
@@ -162,8 +167,10 @@ Once per environment, here for ${staging}:
 
 1. **On the hosting**: install WordPress for that address (most hosting panels have a one-click installer), and turn
    on SSH access. Note the SSH host, port and user, and the folder WordPress is in.
-2. **The plugins**: in that wp-admin, install the ones in [\`${paths.dir}/site.json\`](../${paths.dir}/site.json),
-   and the theme it names. Those under \`manual\` are uploaded as zips (Plugins → Add New → Upload).
+2. **The plugins**: in that wp-admin, install the ones in [\`${paths.dir}/site.json\`](../${paths.dir}/site.json)
+   under \`plugins\` and \`manual\`, and the theme it names. Those under \`manual\` are uploaded as zips (Plugins →
+   Add New → Upload). Those under \`local\` are only for our machines. Give the client a Shop manager account, not an
+   administrator one (see [WordPress](wordpress.md#on-staging-and-production)).
 3. **The secrets**:
    \`\`\`sh
    just secrets-edit ${app.name} ${staging}

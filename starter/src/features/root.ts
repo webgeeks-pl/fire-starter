@@ -69,7 +69,15 @@ export function root(ctx: Context): void {
 				'**/.astro/',
 				'**/bin/',
 				'**/obj/',
-				...(ctx.wordpress ? ['**/build/', 'vendor/'] : []),
+				...(ctx.wordpress
+					? [
+							'**/build/',
+							'vendor/',
+							// Written by just theme-save. Block markup must stay exactly as the editor saved it.
+							`${appDir(ctx.wordpress)}/theme/**/*.html`,
+							`${appDir(ctx.wordpress)}/theme/theme.json`,
+						]
+					: []),
 				// Copied from team-skills by geek and formatted there; Prettier doesn't read the .gitignore geek leaves.
 				...(ctx.answers.skills ? ['.claude/skills/', '.agents/skills/'] : []),
 				// Written by geek secrets sync on each machine, and ignored by git.

@@ -92,10 +92,47 @@ ${app.options.shop ? '| Shop | WooCommerce | Locally the store is set up for Pol
 
 ## Changing how it looks
 
-Changes made in wp-admin's Site Editor are saved in **that site's database**, not in git, so they don't reach other
-sites. For a change every site should get, copy the template or pattern from \`${app.options.parentTheme}\` into
-\`${paths.theme}/\` (same folder and name) and edit the copy there. Colours, fonts and spacing go in a
-\`theme.json\` in the theme.
+Our theme is a child of \`${app.options.parentTheme}\`: it holds only what we changed, and everything else comes from
+the parent. When the parent updates, what we didn't change updates with it and what we changed stays ours.
+
+| Change | Lands in \`${paths.theme}/\` as |
+|---|---|
+| Colours, fonts, spacing, how blocks look | \`theme.json\`, only the values that differ from the parent |
+| Moving things in the header, footer or a template | \`parts/\` or \`templates/\`, a copy that replaces the parent's |
+| A layout for some pages, like "About us" | a new template in \`templates/\`, chosen per page in the editor |
+
+Design in the **local** Site Editor (${paths.url}/wp-admin/site-editor.php): it's quicker than writing block markup
+and shows the result as you go. It saves into the local database, so then:
+
+\`\`\`sh
+just theme-save
+\`\`\`
+
+moves your changes into the theme files and out of the database, and lists the files. Look at the site, then commit
+them; the next deploy takes them to staging and production.
+
+Copy only what you change. A copied template no longer gets the parent's fixes to it, so after the parent updates,
+compare our copies with its new versions.
+
+### On staging and production
+
+The Site Editor there saves into that site's database too, and **an edited template is shown instead of ours from then
+on**, so our later changes to it never appear there. To avoid that:
+
+- Give the client a **Shop manager** account${app.options.shop ? '' : ' (or Editor)'}, not Administrator. Our plugin lets
+  only administrators change templates and styles; shop managers still edit menus, pages and products.
+- Make design changes locally and deploy them, not on the live site.
+- Each deploy warns about templates edited on the site. To get ours back, reset them in that site's Site Editor
+  (Templates → the template → ⋮ → Reset), after making the same change locally if it should stay.
+
+Menus are each site's own: build them in that site's Site Editor (Navigation). \`just theme-save\` saves the
+navigation block without a menu of its own, so it shows the site's menu. Images in the theme go in
+\`${paths.theme}/assets/\`, not the media library, which other sites don't share.
+
+### Pages
+
+Pages are content, so each site has its own: the client adds them in wp-admin like any page, and chooses one of our
+templates for their layout when it needs one. Add the page to the menu in the Site Editor.
 ${react}
 ## Updates
 

@@ -10,6 +10,11 @@ export type Recipe = {
 	workingDirectory?: string;
 	confirm?: string;
 	lines: string[];
+	/**
+	 * Lines for Windows, where lines then use "$@" for the arguments: \`{{ args }}\` splits a quoted "O nas" in two,
+	 * and PowerShell has no "$@".
+	 */
+	windowsLines?: string[];
 };
 
 export type Command = {

@@ -1018,6 +1018,29 @@ describe('wordpress', () => {
 		expect(workflow).toContain('--exclude=./node_modules');
 	});
 
+	it('keeps the design in the theme, where deploys can reach it', () => {
+		expect(shop.get('apps/site/site.json')).toContain('create-block-theme');
+		expect(shop.get('justfile')).toContain('theme-save:');
+		expect(shop.get('apps/site/plugin/demo-shop.php')).toContain('design-for-admins.php');
+		expect(shop.get('.prettierignore')).toContain('apps/site/theme/**/*.html');
+		expect(shop.get('.github/workflows/deploy.yml')).toContain('::warning::Edited');
+	});
+
+	it('runs the containers as whoever runs just', () => {
+		const compose = parseYaml(shop.get('compose.yaml')!);
+		expect(compose.services.cli.user).toBe('${WP_UID:-1000}:${WP_GID:-1000}');
+		expect(compose.services.tools.user).toBe('${WP_UID:-1000}:${WP_GID:-1000}');
+		expect(compose.services.wordpress.environment.APACHE_RUN_USER).toBe('#${WP_UID:-1000}');
+		expect(shop.get('justfile')).toContain('export WP_UID');
+	});
+
+	it('passes WP-CLI arguments through whole', () => {
+		const justfile = shop.get('justfile')!;
+		expect(justfile).toContain('[positional-arguments]');
+		expect(justfile).toContain('wp "$@"');
+		expect(justfile).toMatch(/\[windows\]\n\[group\("wordpress"\)\]/);
+	});
+
 	it('leaves synced skills out of Prettier', () => {
 		expect(shop.get('.prettierignore')).toContain('.agents/skills/');
 	});

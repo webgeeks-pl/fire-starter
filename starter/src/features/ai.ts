@@ -232,6 +232,9 @@ function wordpressRules(ctx: Context): string {
 	return `- WordPress, its plugins and the content aren't in this repository: only the theme and plugin are ours. Never
   edit WordPress or another plugin's files; use their hooks and filters from our plugin instead.
 - Features go in the plugin, looks in the theme, so a new theme doesn't lose features.
+- The theme is a child of \`${ctx.wordpress.options.parentTheme}\` and holds only what differs: values in \`theme.json\`, and copies in
+  \`templates/\` and \`parts/\` of only the templates we change. Never copy a template "just in case": copies miss the
+  parent's fixes. Changes made in the local Site Editor go into the theme with \`just theme-save\`.
 - PHP follows WordPress's coding standards (\`just lint\`): prefix globals with \`${paths.prefix}_\`, translate text with
   the \`${paths.slug}\` text domain, escape all output (\`esc_html\`, \`esc_attr\`…), and check capabilities and nonces
   before changing anything.

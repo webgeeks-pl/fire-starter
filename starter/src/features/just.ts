@@ -31,6 +31,14 @@ export function just(ctx: Context): void {
 	const out = [
 		"# just uses sh on Windows unless told otherwise, and sh usually isn't installed there.",
 		'set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]',
+		...(ctx.wordpress
+			? [
+					'',
+					"# The containers run as you, so files they write into the project are yours. Docker Desktop doesn't care.",
+					`export WP_UID := env('WP_UID', if os_family() == "unix" { \`id -u\` } else { "1000" })`,
+					`export WP_GID := env('WP_GID', if os_family() == "unix" { \`id -g\` } else { "1000" })`,
+				]
+			: []),
 		'',
 		'[doc("List all commands")]',
 		'default:',
@@ -55,6 +63,17 @@ function title(group: string): string {
 }
 
 function renderRecipe(recipe: Recipe): string[] {
+	if (recipe.windowsLines) {
+		const { windowsLines, ...rest } = recipe;
+		return [
+			'[unix]',
+			'[positional-arguments]',
+			...renderRecipe(rest),
+			'',
+			'[windows]',
+			...renderRecipe({ ...rest, lines: windowsLines }),
+		];
+	}
 	const lines = [`[group("${recipe.group}")]`, `[doc("${recipe.doc.replaceAll('"', '\\"')}")]`];
 	if (recipe.workingDirectory) {
 		lines.push(`[working-directory("${recipe.workingDirectory}")]`);
