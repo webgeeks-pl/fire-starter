@@ -43,6 +43,11 @@ The values go to `gh`'s stdin and never touch disk.
 | `dotnet-user-secrets` | the .NET User Secrets file for the project's `UserSecretsId` |
 | `json`                | a JSON file, e.g. a frontend's `public/config.json`          |
 | `dotenv`              | keys in a `.env` file, keeping its other lines               |
+| `deploy`              | nothing: only for deploys, never synced onto machines        |
+
+When a new environment of a `deploy` target is saved with `SSH_KEY` empty, geek makes an ed25519 key pair for it,
+puts both halves in the file and prints the public one, to add on the hosting. Emptying `SSH_KEY` again replaces it.
+So the private key only ever exists in team-secrets and the GitHub environment.
 
 ## Skills
 

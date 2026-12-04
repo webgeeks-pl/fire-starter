@@ -127,7 +127,12 @@ func Sync(p *project.Project, env string) error {
 	sort.Strings(names)
 
 	missingFiles := 0
+	synced := 0
 	for _, name := range names {
+		if p.Config.Secrets.Targets[name].Type == DeployTarget {
+			continue
+		}
+		synced++
 		path := repo.FilePath(p.Config.Project, env, name)
 		if _, err := os.Stat(path); os.IsNotExist(err) {
 			ui.Warn("No secrets for %s in %s yet. Create them with:  just secrets-edit %s", name, env, name)
@@ -147,7 +152,7 @@ func Sync(p *project.Project, env string) error {
 			ui.Warn("  %s is missing %s. Add with:  just secrets-edit %s", name, strings.Join(missing, ", "), name)
 		}
 	}
-	if missingFiles == len(names) && len(names) > 0 {
+	if missingFiles == synced && synced > 0 {
 		return ui.Errorf("Nothing to sync: team-secrets has no %s secrets for %s.", env, p.Config.Project)
 	}
 	return nil
@@ -208,6 +213,11 @@ func Edit(p *project.Project, target, env string) error {
 		return err
 	}
 	prefilled := isNew && !bytes.Equal(original, []byte(newFileTemplate))
+	if env != DevEnv {
+		if edited, err = fillSSHKey(edited, fmt.Sprintf("%s-%s-deploy", p.Config.Project, env)); err != nil {
+			return err
+		}
+	}
 	if nothingToSave(edited, original, prefilled) {
 		ui.Info("No changes.")
 		return nil
@@ -224,6 +234,9 @@ func Edit(p *project.Project, target, env string) error {
 	}
 	if env != DevEnv {
 		ui.Ok("Saved. Send it to GitHub with:  just secrets-push %s", env)
+		if public := publicKeyOf(edited); public != "" && public != publicKeyOf(original) {
+			ui.Info("The server must accept this key (on shared hosting: SSH keys in its control panel):\n  %s", public)
+		}
 		return nil
 	}
 	ui.Ok("Saved. Teammates get it with:  just secrets-sync")
@@ -499,7 +512,8 @@ func createRepo(repo *Repo) error {
 }
 
 // emptyValues keeps a JSON object's keys and nesting and empties every value, as the start of another environment.
-// Passwords and secrets get a new random value instead: nobody should copy dev's, or have to invent one.
+// Passwords and secrets get a new random value instead: nobody should copy dev's, or have to invent one. An SSH_KEY
+// stays empty, so saving fills it with a key of the environment's own (fillSSHKey).
 func emptyValues(plain []byte) ([]byte, error) {
 	var value any
 	if err := json.Unmarshal(plain, &value); err != nil {

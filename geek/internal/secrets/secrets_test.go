@@ -1,8 +1,11 @@
 package secrets
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
+
+	"golang.org/x/crypto/ssh"
 )
 
 func TestEmptyValuesKeepsShape(t *testing.T) {
@@ -48,5 +51,49 @@ func TestClosingAPrefilledFileSavesIt(t *testing.T) {
 	}
 	if !nothingToSave([]byte(newFileTemplate), []byte(newFileTemplate), false) {
 		t.Error("the example template was saved as secrets")
+	}
+}
+
+func TestNewEnvironmentsGetTheirOwnDeployKey(t *testing.T) {
+	dev := []byte(`{"SSH_HOST":"dev.example","SSH_KEY":"","SSH_PUBLIC_KEY":""}`)
+	emptied, err := emptyValues(dev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := fillSSHKey(emptied, "shop-staging-deploy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := fillSSHKey(emptied, "shop-production-deploy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := fillSSHKey(first, "again")
+	if err != nil || !bytes.Equal(kept, first) {
+		t.Error("a key that's there must be kept")
+	}
+	var values map[string]string
+	if err := json.Unmarshal(first, &values); err != nil {
+		t.Fatal(err)
+	}
+	if values["SSH_HOST"] != "" {
+		t.Errorf("SSH_HOST kept dev's value: %q", values["SSH_HOST"])
+	}
+	private, err := ssh.ParsePrivateKey([]byte(values["SSH_KEY"]))
+	if err != nil {
+		t.Fatalf("SSH_KEY isn't a usable private key: %v", err)
+	}
+	public, comment, _, _, err := ssh.ParseAuthorizedKey([]byte(values["SSH_PUBLIC_KEY"]))
+	if err != nil {
+		t.Fatalf("SSH_PUBLIC_KEY isn't an authorized_keys line: %v", err)
+	}
+	if !bytes.Equal(public.Marshal(), private.PublicKey().Marshal()) {
+		t.Error("SSH_PUBLIC_KEY isn't SSH_KEY's public half")
+	}
+	if comment != "shop-staging-deploy" {
+		t.Errorf("comment = %q", comment)
+	}
+	if publicKeyOf(first) != values["SSH_PUBLIC_KEY"] || bytes.Equal(first, second) {
+		t.Error("each environment should get a different key")
 	}
 }
