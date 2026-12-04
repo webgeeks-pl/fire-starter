@@ -128,6 +128,18 @@ export async function execute(
 		await createGitHubRepo(answers, target, report);
 	}
 	await seed(answers, target, report);
+	if (answers.skills) {
+		await runStep(
+			{
+				label: 'Copying agent skills from team-skills',
+				command: join(target, process.platform === 'win32' ? 'geek.cmd' : 'geek'),
+				args: ['skills', 'sync'],
+				optional: true,
+			},
+			target,
+			report,
+		);
+	}
 }
 
 async function createGitHubRepo(answers: Answers, target: string, report: Reporter): Promise<void> {

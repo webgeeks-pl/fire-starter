@@ -16,6 +16,7 @@ import (
 	"github.com/webgeeks-pl/fire-starter/geek/internal/hook"
 	"github.com/webgeeks-pl/fire-starter/geek/internal/project"
 	"github.com/webgeeks-pl/fire-starter/geek/internal/secrets"
+	"github.com/webgeeks-pl/fire-starter/geek/internal/skills"
 	"github.com/webgeeks-pl/fire-starter/geek/internal/ui"
 )
 
@@ -35,6 +36,10 @@ const usage = `geek: a project's everyday tooling. Usually run through just; see
   geek secrets push <env>           copy staging or production secrets to the GitHub environment
   geek secrets members [list | add <name> <key> | remove <name>]
   geek secrets init [--seed file]   set up a new project in team-secrets
+
+  geek skills sync                  copy the project's agent skills from team-skills (geek.json lists them)
+  geek skills update                move to team-skills' latest commit, then sync
+  geek skills list                  show the categories, marking the ones in use
 
   geek git merge <branch> | pr | promote <branch>
   geek check migration-name <Name>
@@ -97,6 +102,16 @@ func run(args []string) error {
 		return clean.Run(p, *all)
 	case "secrets":
 		return secretsCommand(p, rest)
+	case "skills":
+		switch {
+		case len(rest) == 1 && rest[0] == "sync":
+			return skills.Sync(p)
+		case len(rest) == 1 && rest[0] == "update":
+			return skills.Update(p)
+		case len(rest) == 1 && rest[0] == "list":
+			return skills.List(p)
+		}
+		return ui.Errorf("Usage: geek skills sync | update | list")
 	case "git":
 		return gitCommand(p, rest)
 	case "claude-hook":

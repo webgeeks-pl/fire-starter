@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { defaultAnswers, type FlowEnvironment } from '../src/flow.ts';
 import { generate, sortUsings } from '../src/generate.ts';
-import type { Answers } from '../src/model.ts';
+import { type Answers, defaultSkillCategories, type SkillsCatalog } from '../src/model.ts';
 
 const env: FlowEnvironment = { config: {}, checkName: async () => undefined };
 
@@ -864,5 +864,75 @@ describe('sortUsings', () => {
 		expect(sortUsings(input)).toBe(
 			'using System.Text;\nusing Acme.Api;\nusing Acme.Api.Common;\nusing Microsoft.EntityFrameworkCore;\nusing Zebra.Api;\n\nnamespace X;\n',
 		);
+	});
+});
+
+describe('agent skills', () => {
+	const catalog: SkillsCatalog = {
+		repoUrl: 'git@github.com:team/team-skills.git',
+		commit: 'a'.repeat(40),
+		categories: [
+			{ id: 'common', label: 'Everyday', required: true },
+			{ id: 'angular', label: 'Angular', for: ['angular'] },
+			{ id: 'react', label: 'React', for: ['react'] },
+			{ id: 'aspnet', label: 'ASP.NET', for: ['aspnet'] },
+			{ id: 'ef', label: 'EF Core', for: ['database'] },
+			{ id: 'e2e', label: 'E2E', for: ['e2e'] },
+			{ id: 'web', label: 'Web platform', for: ['frontend'] },
+			{ id: 'motion', label: 'Motion' },
+		],
+	};
+	const base = answers();
+	const withSkills = answers({
+		skills: {
+			repoUrl: catalog.repoUrl,
+			commit: catalog.commit,
+			categories: defaultSkillCategories(catalog, base),
+		},
+	});
+	const files = generate(withSkills).render();
+	const without = generate(base).render();
+
+	it('ticks the categories that fit the project, and nothing else', () => {
+		expect(defaultSkillCategories(catalog, base)).toEqual([
+			'angular',
+			'aspnet',
+			'ef',
+			'e2e',
+			'web',
+		]);
+	});
+
+	it('commits which skills to use, never the skills themselves', () => {
+		const geek = JSON.parse(files.get('geek.json')!);
+		expect(geek.skills).toMatchObject({
+			repo: catalog.repoUrl,
+			commit: catalog.commit,
+			categories: ['angular', 'aspnet', 'ef', 'e2e', 'web'],
+			vars: {
+				angularDir: 'apps/web',
+				apiDir: 'apps/api/src/DemoShop.Api',
+				e2eDir: 'apps/web',
+			},
+		});
+		for (const output of [files, without]) {
+			expect([...output.keys()].filter((path) => path.includes('skills/'))).toEqual([]);
+		}
+	});
+
+	it('installs them with the project and offers updates', () => {
+		const justfile = files.get('justfile')!;
+		expect(justfile).toMatch(/^install:\n(?: {4}.*\n)*? {4}\.\/geek skills sync$/m);
+		expect(justfile).toContain('skills-update:');
+		expect(without.get('justfile')).not.toContain('geek skills');
+	});
+
+	it('points every agent at the same instructions, which list the checks', () => {
+		expect(files.get('GEMINI.md')).toBe('@AGENTS.md\n');
+		const agents = files.get('AGENTS.md')!;
+		expect(agents).toContain('## Checks');
+		expect(agents).toContain('`verify-changes` skill');
+		expect(without.get('AGENTS.md')).toContain('## Checks');
+		expect(without.get('AGENTS.md')).not.toContain('skill');
 	});
 });

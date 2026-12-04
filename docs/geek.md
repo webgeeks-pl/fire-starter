@@ -10,10 +10,10 @@ Each project has a small launcher, `./geek` (`geek.cmd` on Windows), and pins a 
 use the launcher downloads that release from GitHub into a per-user cache, checks it against the release's
 `checksums.txt`, and runs it. Projects on different versions coexist; nothing is installed on the PATH.
 
-|                                     | Linux                         | macOS                                             | Windows                       |
-| ----------------------------------- | ----------------------------- | ------------------------------------------------- | ----------------------------- |
-| Binaries and the team-secrets clone | `~/.cache/webgeeks/`          | `~/Library/Caches/webgeeks/`                      | `%LOCALAPPDATA%\webgeeks\`    |
-| Your secrets key                    | `~/.config/sops/age/keys.txt` | `~/Library/Application Support/sops/age/keys.txt` | `%APPDATA%\sops\age\keys.txt` |
+|                               | Linux                         | macOS                                             | Windows                       |
+| ----------------------------- | ----------------------------- | ------------------------------------------------- | ----------------------------- |
+| Binaries, team clones, skills | `~/.cache/webgeeks/`          | `~/Library/Caches/webgeeks/`                      | `%LOCALAPPDATA%\webgeeks\`    |
+| Your secrets key              | `~/.config/sops/age/keys.txt` | `~/Library/Application Support/sops/age/keys.txt` | `%APPDATA%\sops\age\keys.txt` |
 
 The key is where sops itself looks, so the `sops` command line and geek can be used side by side.
 
@@ -44,12 +44,45 @@ The values go to `gh`'s stdin and never touch disk.
 | `json`                | a JSON file, e.g. a frontend's `public/config.json`          |
 | `dotenv`              | keys in a `.env` file, keeping its other lines               |
 
+## Skills
+
+Agent skills live in [team-skills](https://github.com/webgeeks-pl/team-skills), not in projects. Its `catalog.json`
+groups them into categories: our own skills, kept in that repository, and third-party ones, each pinned to a
+reviewed commit of its source. A project's `geek.json` names the categories it uses and the team-skills commit it
+was set up with:
+
+```json
+"skills": {
+	"repo": "git@github.com:webgeeks-pl/team-skills.git",
+	"commit": "471f4f2…",
+	"categories": ["angular", "aspnet", "motion"],
+	"vars": { "angularDir": "apps/web", "apiDir": "apps/api/src/Shop.Api" }
+}
+```
+
+`geek skills sync` (part of `just install`) copies them into `.claude/skills/` for Claude Code and `.agents/skills/`
+for Codex and Gemini CLI; GitHub Copilot and OpenCode read both. Copies, not links: not every agent follows links,
+and Windows needs extra rights to make them. Our own skills get their `<%= placeholders %>` filled from `vars`;
+third-party ones are copied as they are.
+
+Each folder gets a `.gitignore` listing what geek put there, which is also how the next sync knows what to replace.
+A project's own skills can sit next to them and be committed; geek refuses to overwrite one with the same name.
+
+Third-party repositories are fetched at their pinned commit with only the catalog's folders (a sparse, single-commit
+`git fetch`), since some are a gigabyte and their skills a few files. A commit never changes, so each checkout is
+kept in the cache and shared by every project.
+
+Without access to team-skills, sync warns and carries on: nobody is blocked from installing a project. `geek skills
+update` moves `geek.json` to team-skills' latest commit, shows what changed, and syncs; commit `geek.json` so the
+team gets the same skills.
+
 ## Code tour
 
 | Package                                        |                                                                                |
 | ---------------------------------------------- | ------------------------------------------------------------------------------ |
 | `internal/vault`                               | age keys, sops encryption and decryption                                       |
 | `internal/secrets`                             | the team-secrets clone, members, `setup`/`sync`/`edit`/`push`/`members`/`init` |
+| `internal/skills`                              | the team-skills clone, third-party checkouts, `sync`/`update`/`list`           |
 | `internal/dev`                                 | `geek dev` and `geek wait`                                                     |
 | `internal/procs`                               | starting and stopping process trees, per OS                                    |
 | `internal/hook`                                | the Claude Code hooks                                                          |

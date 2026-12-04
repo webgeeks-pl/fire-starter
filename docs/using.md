@@ -10,8 +10,8 @@ its own, not which one ran the starter.
 
 It asks for a name, whether to start with an example or clean, then your apps one at a time. Two or more apps
 make a monorepo; there's no separate question for it. Each app shows its defaults on one line: take them, or
-choose **Customize** to change them. Then databases, sign-in, the package manager, extras, and GitHub. The
-summary at the end lets you edit any answer before anything is created.
+choose **Customize** to change them. Then databases, sign-in, the package manager, extras, skills for AI agents,
+and GitHub. The summary at the end lets you edit any answer before anything is created.
 
 ## What it can make
 
@@ -46,16 +46,25 @@ Docker); the starter warns about anything missing before it asks a single questi
 
 ## Your settings
 
-Things that mustn't be in a public npm package (GitHub accounts, collaborators, the team-secrets URL) live in
+Things that mustn't be in a public npm package (GitHub accounts, collaborators, the team repositories) live in
 `~/.config/webgeeks/starter.json` (`%APPDATA%\webgeeks\starter.json` on Windows), or in a preset:
 
 ```json
 {
 	"github": { "owner": "team-account", "collaborators": ["friend"] },
-	"secrets": { "repoUrl": "git@github.com:team-account/team-secrets.git" }
+	"secrets": { "repoUrl": "git@github.com:team-account/team-secrets.git" },
+	"skills": { "repoUrl": "git@github.com:team-account/team-skills.git" }
 }
 ```
 
 The starter asks for collaborators once and saves them there. The account `gh` is logged in with is always added.
 Collaborators get an email invitation, except accounts also logged in to `gh` on your machine (`gh auth login`
 adds a second one): the starter accepts those for you.
+
+## Skills for AI agents
+
+With AI tooling and a team-skills repository set, the starter asks which categories of skills the project uses:
+our own per framework, and third-party ones like design, motion or 3D. The ones matching your apps are ticked. In
+a `--config` file, `"skills": {"categories": ["motion"]}` picks them; without it you get the ticked ones.
+
+The project commits only the choice, in `geek.json`, never the skills: see [geek](geek.md#skills).

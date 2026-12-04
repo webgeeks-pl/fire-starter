@@ -76,6 +76,8 @@ function addCommonRecipes(ctx: Context): void {
 		...(ctx.hasJs ? [ctx.pm.install] : []),
 		...(ctx.hasDatabase && ctx.hasCsharp ? ['dotnet tool restore'] : []),
 		...(ctx.hasCsharp ? [`dotnet restore ${ctx.csharp.solution}`] : []),
+		// Never fails: someone without access to team-skills can still work, just without the skills.
+		...(ctx.answers.skills ? ['./geek skills sync'] : []),
 	];
 	add({
 		group: 'setup',

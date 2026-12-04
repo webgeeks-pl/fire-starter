@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 
 /**
  * Personal or team settings that must not ship in the public npm package: account names, collaborators, the
- * team-secrets URL. They live in the user's config, or in a private preset repository shared by the team.
+ * team-secrets and team-skills URLs. They live in the user's config, or in a private preset repository shared by the team.
  */
 export type UserConfig = {
 	github?: {
@@ -13,6 +13,9 @@ export type UserConfig = {
 		collaborators?: string[];
 	};
 	secrets?: {
+		repoUrl?: string;
+	};
+	skills?: {
 		repoUrl?: string;
 	};
 };
@@ -46,5 +49,6 @@ export function mergeConfig(user: UserConfig, preset: UserConfig): UserConfig {
 	return {
 		github: { ...user.github, ...preset.github },
 		secrets: { ...user.secrets, ...preset.secrets },
+		skills: { ...user.skills, ...preset.skills },
 	};
 }

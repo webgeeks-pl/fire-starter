@@ -18,7 +18,7 @@ func Cache() (string, error) {
 	return filepath.Join(base, "webgeeks"), nil
 }
 
-// UserSettings is the starter's per-user config, shared so the team-secrets URL is entered only once per machine.
+// UserSettings is the starter's per-user config, shared so the team repositories' URLs are entered only once per machine.
 type UserSettings struct {
 	GitHub struct {
 		Owner string `json:"owner"`
@@ -26,6 +26,9 @@ type UserSettings struct {
 	Secrets struct {
 		RepoURL string `json:"repoUrl"`
 	} `json:"secrets"`
+	Skills struct {
+		RepoURL string `json:"repoUrl"`
+	} `json:"skills"`
 }
 
 func ReadUserSettings() UserSettings {

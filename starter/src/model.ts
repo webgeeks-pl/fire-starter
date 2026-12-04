@@ -156,7 +156,55 @@ export type Answers = {
 	secrets: {
 		repoUrl?: string;
 	};
+	/** The agent skills geek installs from team-skills; undefined without AI tooling or a team-skills repository. */
+	skills?: {
+		repoUrl: string;
+		commit: string;
+		/** Category ids from the catalog; required ones are installed whether listed or not. */
+		categories: string[];
+	};
 };
+
+export type SkillCategory = {
+	id: string;
+	label: string;
+	required?: boolean;
+	/** Kinds of project the category is ticked for by default (see skillTags). */
+	for?: string[];
+};
+
+/** team-skills' catalog at the commit new projects start from. */
+export type SkillsCatalog = { repoUrl: string; commit: string; categories: SkillCategory[] };
+
+/** What a catalog's `for` can match: each frontend framework, frontend, aspnet, database and e2e. */
+export function skillTags(answers: Answers): Set<string> {
+	const tags = new Set<string>();
+	const frontends = answers.apps.filter((app): app is FrontendApp => app.kind === 'frontend');
+	const backend = answers.apps.some((app) => app.kind === 'backend');
+	for (const app of frontends) {
+		tags.add(app.framework);
+		tags.add('frontend');
+	}
+	if (backend) {
+		tags.add('aspnet');
+		if (sqlDatabaseOf(answers.databases)) {
+			tags.add('database');
+		}
+	}
+	if (answers.extras.tests && frontends.length > 0) {
+		tags.add('e2e');
+	}
+	return tags;
+}
+
+export function defaultSkillCategories(catalog: SkillsCatalog, answers: Answers): string[] {
+	const tags = skillTags(answers);
+	return catalog.categories
+		.filter(
+			(category) => !category.required && (category.for ?? []).some((tag) => tags.has(tag)),
+		)
+		.map((category) => category.id);
+}
 
 export const defaultBranches = ['dev', 'staging', 'production'];
 

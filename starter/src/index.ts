@@ -25,9 +25,13 @@ import { generate } from './generate.ts';
 import {
 	type Answers,
 	databaseLabels,
+	defaultExtras,
+	defaultSkillCategories,
 	type FrontendApp,
 	frontendHostsFor,
 	packageManagerLabels,
+	type SkillCategory,
+	type SkillsCatalog,
 } from './model.ts';
 import { packageManager } from './package-manager.ts';
 import { validateProjectName } from './naming.ts';
@@ -80,6 +84,7 @@ async function main(): Promise<void> {
 	const env: FlowEnvironment = {
 		config,
 		ghUser,
+		skills: await readSkillsCatalog(config.skills?.repoUrl),
 		initialName: positionals[0],
 		checkName: (name) => checkName(name, config, ghUser),
 	};
@@ -220,14 +225,44 @@ async function checkName(
 	return undefined;
 }
 
-function teamSecretsClone(): string {
+/** geek's per-user cache: the starter shares its clones, so a machine has one of each team repository. */
+function geekCache(): string {
 	const cache =
 		process.platform === 'win32'
 			? (process.env['LOCALAPPDATA'] ?? join(homedir(), 'AppData', 'Local'))
 			: process.platform === 'darwin'
 				? join(homedir(), 'Library', 'Caches')
 				: (process.env['XDG_CACHE_HOME'] ?? join(homedir(), '.cache'));
-	return join(cache, 'webgeeks', 'team-secrets');
+	return join(cache, 'webgeeks');
+}
+
+function teamSecretsClone(): string {
+	return join(geekCache(), 'team-secrets');
+}
+
+/** team-skills' latest catalog, which the new project pins. Without access, the project gets no skills question. */
+async function readSkillsCatalog(url: string | undefined): Promise<SkillsCatalog | undefined> {
+	if (!url) {
+		return undefined;
+	}
+	const dir = join(geekCache(), 'team-skills');
+	const update = existsSync(join(dir, '.git'))
+		? await run('git', ['-C', dir, 'fetch', '-q', 'origin'])
+		: await run('git', ['clone', '-q', url, dir]);
+	if (update.code !== 0 && !existsSync(join(dir, '.git'))) {
+		p.log.warn(
+			`Couldn't clone team-skills (${url}), so there are no skills to choose:\n${update.output.trim()}`,
+		);
+		return undefined;
+	}
+	const commit = await run('git', ['-C', dir, 'rev-parse', 'origin/HEAD']);
+	const catalog = await run('git', ['-C', dir, 'show', `${commit.output.trim()}:catalog.json`]);
+	if (commit.code !== 0 || catalog.code !== 0) {
+		p.log.warn(`team-skills has no catalog.json, so there are no skills to choose.`);
+		return undefined;
+	}
+	const { categories } = JSON.parse(catalog.output) as { categories: SkillCategory[] };
+	return { repoUrl: url, commit: commit.output.trim(), categories };
 }
 
 async function readPreset(url: string): Promise<UserConfig> {
@@ -286,6 +321,28 @@ function nonInteractiveAnswers(
 		hosting: { ...defaults.hosting, ...fromFile.hosting },
 		github: { ...defaults.github, ...fromFile.github },
 		secrets: { ...defaults.secrets, ...fromFile.secrets },
+		skills: skillsFrom(env, { ...defaults, ...fromFile }, fromFile.skills?.categories),
+	};
+}
+
+function skillsFrom(
+	env: FlowEnvironment,
+	answers: Answers,
+	categories: string[] | undefined,
+): Answers['skills'] {
+	const extras = { ...defaultExtras, ...answers.extras };
+	if (!extras.ai || !env.skills) {
+		return undefined;
+	}
+	const known = new Set(env.skills.categories.map((category) => category.id));
+	const unknown = (categories ?? []).filter((id) => !known.has(id));
+	if (unknown.length > 0) {
+		throw new Error(`team-skills has no skill categories called ${unknown.join(', ')}.`);
+	}
+	return {
+		repoUrl: env.skills.repoUrl,
+		commit: env.skills.commit,
+		categories: categories ?? defaultSkillCategories(env.skills, { ...answers, extras }),
 	};
 }
 

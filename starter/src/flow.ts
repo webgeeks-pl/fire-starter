@@ -14,6 +14,7 @@ import {
 	type Database,
 	defaultBranches,
 	defaultExtras,
+	defaultSkillCategories,
 	type Extras,
 	type FrontendApp,
 	type ReactApp,
@@ -28,6 +29,7 @@ import {
 	sqlDatabaseOf,
 	packageManagerLabels,
 	type PackageManager,
+	type SkillsCatalog,
 } from './model.ts';
 import { validateAppName, validateProjectName } from './naming.ts';
 
@@ -48,6 +50,8 @@ export type FlowEnvironment = {
 	checkName: (name: string) => Promise<string | undefined>;
 	/** The personal GitHub account gh is logged in with, if any. */
 	ghUser?: string;
+	/** team-skills' catalog, when the user has access to one. */
+	skills?: SkillsCatalog;
 	initialName?: string;
 };
 
@@ -480,8 +484,37 @@ const extraLabels: Record<keyof Extras, { label: string; hint: string }> = {
 		label: 'Editor setup',
 		hint: 'VS Code and Rider: extensions, debugging, run configs',
 	},
-	ai: { label: 'AI tooling', hint: 'AGENTS.md, Claude Code skills, hooks and MCP servers' },
+	ai: { label: 'AI tooling', hint: 'AGENTS.md, skills from team-skills, hooks and MCP servers' },
 };
+
+async function askSkills(catalog: SkillsCatalog, initial: string[]): Promise<string[]> {
+	const required = catalog.categories.filter((category) => category.required);
+	const optional = catalog.categories.filter((category) => !category.required);
+	return ask(
+		p.multiselect<string>({
+			message: `Skills for AI agents${required.length > 0 ? pc.dim(` (always: ${required.map((category) => category.id).join(', ')})`) : ''}`,
+			initialValues: initial.filter((id) => optional.some((category) => category.id === id)),
+			required: false,
+			options: optional.map((category) => ({
+				value: category.id,
+				label: category.id,
+				hint: category.label,
+			})),
+		}),
+	);
+}
+
+/** Asks only with AI tooling chosen and a catalog to offer; otherwise there are no skills to install. */
+async function askSkillsFor(env: FlowEnvironment, answers: Answers): Promise<Answers['skills']> {
+	if (!answers.extras.ai || !env.skills) {
+		return undefined;
+	}
+	const categories = await askSkills(
+		env.skills,
+		answers.skills?.categories ?? defaultSkillCategories(env.skills, answers),
+	);
+	return { repoUrl: env.skills.repoUrl, commit: env.skills.commit, categories };
+}
 
 async function askExtras(initial: Extras): Promise<Extras> {
 	const keys = Object.keys(extraLabels) as (keyof Extras)[];
@@ -646,6 +679,14 @@ export function summary(answers: Answers): string {
 			? [['Packages', packageManagerLabels[answers.packageManager]]]
 			: []),
 		['Extras', extras.length > 0 ? extras.join(', ') : 'None'],
+		...(answers.skills
+			? [
+					[
+						'Skills',
+						answers.skills.categories.join(', ') || 'Only the ones every project gets',
+					],
+				]
+			: []),
 		...(deploys(answers) ? [['Deploy', describeDeploy(answers)]] : []),
 		['Branches', answers.branches.join(' → ')],
 		[
@@ -676,6 +717,7 @@ export async function runFlow(env: FlowEnvironment): Promise<Answers> {
 	answers.auth = await askAuth(answers.apps, answers.auth);
 	answers.packageManager = await askPackageManager(answers.apps, answers.packageManager);
 	answers.extras = await askExtras(answers.extras);
+	answers.skills = await askSkillsFor(env, answers);
 	answers.hosting = await askHosting(answers, answers.hosting);
 	answers.github = await askGitHub(env, answers.github);
 
@@ -720,6 +762,7 @@ async function edit(env: FlowEnvironment, answers: Answers): Promise<void> {
 					? [{ value: 'packageManager', label: 'Package manager' }]
 					: []),
 				{ value: 'extras', label: 'Extras' },
+				...(answers.skills ? [{ value: 'skills', label: 'Skills for AI agents' }] : []),
 				{ value: 'github', label: 'GitHub' },
 			],
 		}),
@@ -749,7 +792,12 @@ async function edit(env: FlowEnvironment, answers: Answers): Promise<void> {
 		answers.packageManager = await askPackageManager(answers.apps, answers.packageManager);
 	} else if (section === 'extras') {
 		answers.extras = await askExtras(answers.extras);
+		answers.skills = answers.extras.ai
+			? (answers.skills ?? (await askSkillsFor(env, answers)))
+			: undefined;
 		answers.hosting = await askHosting(answers, answers.hosting);
+	} else if (section === 'skills') {
+		answers.skills = await askSkillsFor(env, answers);
 	} else if (section === 'github') {
 		answers.github = await askGitHub(env, answers.github);
 	}

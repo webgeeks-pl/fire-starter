@@ -2,6 +2,7 @@ import type { Context } from '../context.ts';
 import { geek as geekVersion } from '../versions.ts';
 import { devScript, usesConfigJson } from './frontend.ts';
 import { appDir } from '../model.ts';
+import { skillVars } from './ai.ts';
 
 export function geek(ctx: Context): void {
 	const { project, answers } = ctx;
@@ -75,5 +76,15 @@ export function geek(ctx: Context): void {
 			targets,
 		},
 		dev,
+		...(answers.skills
+			? {
+					skills: {
+						repo: answers.skills.repoUrl,
+						commit: answers.skills.commit,
+						categories: answers.skills.categories,
+						vars: skillVars(ctx),
+					},
+				}
+			: {}),
 	});
 }

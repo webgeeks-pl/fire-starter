@@ -30,6 +30,16 @@ type DevStep struct {
 	KeepRunning bool   `json:"keepRunning,omitempty"`
 }
 
+// Skills names the agent skills the project uses. Their files aren't committed: geek copies them from team-skills.
+type Skills struct {
+	Repo string `json:"repo,omitempty"`
+	// The team-skills commit the project was set up with, so a later change there reaches it only through an update.
+	Commit     string   `json:"commit"`
+	Categories []string `json:"categories"`
+	// Values for the placeholders in the team's own skills, like the API's folder.
+	Vars map[string]string `json:"vars,omitempty"`
+}
+
 type Config struct {
 	Version  string   `json:"version"`
 	Release  string   `json:"release"`
@@ -39,6 +49,7 @@ type Config struct {
 	PackageManager string    `json:"packageManager,omitempty"`
 	Secrets        Secrets   `json:"secrets"`
 	Dev            []DevStep `json:"dev"`
+	Skills         *Skills   `json:"skills,omitempty"`
 }
 
 type Project struct {

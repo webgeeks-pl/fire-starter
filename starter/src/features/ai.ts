@@ -1,54 +1,86 @@
 import type { Context } from '../context.ts';
 import { argv } from '../package-manager.ts';
-import { appDir } from '../model.ts';
+import { appDir, type FrontendApp } from '../model.ts';
+
+/**
+ * Values for the placeholders in the team's own skills (team-skills), which geek fills in when it copies them.
+ * Per framework, so a project with two frontends gets each one's skill pointing at its own app.
+ */
+export function skillVars(ctx: Context): Record<string, string> {
+	const backend = ctx.backends[0];
+	const vars: Record<string, string> = {
+		project: ctx.answers.name,
+		exec: ctx.pm.exec(''),
+		update: ctx.pm.update,
+	};
+	if (backend) {
+		Object.assign(vars, {
+			solution: ctx.csharp.solution,
+			apiDir: ctx.csharp.projectDir(backend),
+			apiTestsDir: ctx.csharp.testsDir(backend),
+		});
+	}
+	if (ctx.contract) {
+		vars['contractPackage'] = `@${ctx.answers.name}/api-client`;
+	}
+	if (ctx.auth !== 'none') {
+		vars['authRule'] =
+			'\n- **Sign-in**: reads are public and writes need a signed-in user, like Products, unless asked otherwise. In tests,\n  `factory.CreateSignedInClient()` is signed in and `CreateClient()` is not; cover a 401 for one write. See `docs/auth.md`.';
+	}
+	const firsts = new Map<FrontendApp['framework'], FrontendApp>();
+	for (const app of ctx.frontends) {
+		if (!firsts.has(app.framework)) {
+			firsts.set(app.framework, app);
+		}
+	}
+	for (const [framework, app] of firsts) {
+		Object.assign(vars, {
+			[`${framework}Dir`]: appDir(app),
+			[`${framework}Test`]: ctx.pm.run(app, 'test'),
+			[`${framework}Lint`]: ctx.pm.run(app, 'lint'),
+			[`${framework}Build`]: ctx.pm.run(app, 'build'),
+		});
+		if (app.framework === 'angular' && app.options.uiLibrary === 'spartan') {
+			vars['uiRule'] =
+				'- UI: Spartan UI components in `libs/ui/` (`hlmBtn`, `hlmInput`, `<hlm-field>`…), imported from\n  `@spartan-ng/helm/<name>`. Use them before writing your own; add more with `just spartan <name>`.\n';
+		}
+	}
+	if (ctx.frontends[0]) {
+		vars['e2eDir'] = appDir(ctx.frontends[0]);
+	}
+	return vars;
+}
 
 export function ai(ctx: Context): void {
 	if (!ctx.answers.extras.ai) {
 		return;
 	}
 	const { project } = ctx;
-	const backend = ctx.backends[0];
 	const web = ctx.frontends[0];
-	const vars = {
-		...ctx.vars,
-		solution: ctx.csharp.solution,
-		apiDir: backend ? ctx.csharp.projectDir(backend) : '',
-		apiTestsDir: backend ? ctx.csharp.testsDir(backend) : '',
-		webDir: web ? appDir(web) : '',
-		contractPackage: `@${ctx.answers.name}/api-client`,
-		// Commands in the skills, spelled for the chosen package manager.
-		webTest: web ? ctx.pm.run(web, 'test') : '',
-		webLint: web ? ctx.pm.run(web, 'lint') : '',
-		webBuild: web ? ctx.pm.run(web, 'build') : '',
-		exec: ctx.pm.exec(''),
-		uiRule:
-			web?.framework === 'angular' && web.options.uiLibrary === 'spartan'
-				? '- UI: Spartan UI components in `libs/ui/` (`hlmBtn`, `hlmInput`, `<hlm-field>`…), imported from\n  `@spartan-ng/helm/<name>`. Use them before writing your own; add more with `just spartan <name>`.\n'
-				: '',
-		update: ctx.pm.update,
-		authRule:
-			ctx.auth === 'none'
-				? ''
-				: '\n- **Sign-in**: reads are public and writes need a signed-in user, like Products, unless asked otherwise. In tests,\n  `factory.CreateSignedInClient()` is signed in and `CreateClient()` is not; cover a 401 for one write. See `docs/auth.md`.',
-	};
-
-	project.copyTemplate(ctx.template('ai/common'), '.', vars);
-	if (backend) {
-		project.copyTemplate(ctx.template('ai/aspnet'), '.', vars);
-		if (ctx.hasDatabase) {
-			project.copyTemplate(ctx.template('ai/aspnet-db'), '.', vars);
-		}
+	if (ctx.answers.skills) {
+		project.addRecipe({
+			group: 'skills',
+			name: 'skills-sync',
+			doc: "Copy this project's agent skills from team-skills (also part of just install)",
+			lines: ['./geek skills sync'],
+		});
+		project.addRecipe({
+			group: 'skills',
+			name: 'skills-update',
+			doc: "Move to team-skills' latest skills; commit geek.json afterwards",
+			lines: ['./geek skills update'],
+		});
+		project.addRecipe({
+			group: 'skills',
+			name: 'skills-list',
+			doc: 'Show the skill categories, marking the ones this project uses',
+			lines: ['./geek skills list'],
+		});
 	}
-	if (web) {
-		project.copyTemplate(ctx.template(`ai/${web.framework}`), '.', vars);
-		if (ctx.answers.extras.tests) {
-			project.copyTemplate(ctx.template('ai/e2e'), '.', vars);
-		}
-	}
-	project.addFile('.claude/skills/verify-changes/SKILL.md', verifySkill(ctx));
 	project.addFile('AGENTS.md', agents(ctx));
-	// Claude Code reads CLAUDE.md, most other tools read AGENTS.md; this keeps one source for both.
+	// Claude Code reads CLAUDE.md, Gemini CLI GEMINI.md, most other tools AGENTS.md; this keeps one source for all.
 	project.addFile('CLAUDE.md', '@AGENTS.md\n');
+	project.addFile('GEMINI.md', '@AGENTS.md\n');
 
 	// Runs before the justfile is assembled, so this mirrors which check recipes it will create.
 	const { checks } = project;
@@ -76,7 +108,7 @@ export function ai(ctx: Context): void {
 		// In its own folder: the Angular CLI only finds the workspace from there.
 		mcpServers['angular-cli'] = argv(ctx.pm.execIn(web, 'ng mcp'));
 	}
-	if (backend) {
+	if (ctx.hasCsharp) {
 		mcpServers['microsoft-learn'] = {
 			type: 'http',
 			url: 'https://learn.microsoft.com/api/mcp',
@@ -108,6 +140,11 @@ export function ai(ctx: Context): void {
 
 function agents(ctx: Context): string {
 	const { answers } = ctx;
+	const skills = answers.skills !== undefined;
+	const skillsSection = `## Skills
+
+Skills come from the team's shared repository, not this one: \`just install\` copies the ones \`geek.json\` lists into
+\`.claude/skills/\` and \`.agents/skills/\`, which git ignores. Change a skill in team-skills, not here.`;
 	const layout: string[] = [];
 	for (const app of ctx.frontends) {
 		layout.push(
@@ -150,7 +187,7 @@ ${layout.join('\n')}
 
 \`just\` lists everything. The ones you'll need:
 
-- \`just check\`: everything CI runs. Before a PR, not after every edit (see the \`verify-changes\` skill).
+- \`just check\`: everything CI runs. Before a PR, not after every edit (see **Checks** below).
 - \`just dev\`: starts the whole stack. Long-running: run it in the background.
 - \`just doctor\`: when something won't start, run this first; it says how to fix what's wrong.
 
@@ -158,10 +195,13 @@ ${layout.join('\n')}
 
 - Comments explain **why**, never what or how: the code shows that.
 - Documentation lives in \`docs/\` only. Keep it short and in plain English.
-- Never print, copy or commit secret values. Settings go through the \`add-setting\` skill.
-${nextRule(ctx)}${ctx.auth !== 'none' ? '- Never weaken sign-in to make something work: the API must check every write. See `docs/auth.md`.\n' : ''}${generated.length > 0 ? `- Never edit generated files:\n${generated.map((line) => `  - ${line}`).join('\n')}\n` : ''}- Commit with the \`commit\` skill: the hooks reject anything else.
-- Before saying a task is done, verify it with the \`verify-changes\` skill and report what you ran.
-`;
+- Never print, copy or commit secret values.${skills ? ' Settings go through the `add-setting` skill.' : ''}
+${nextRule(ctx)}${ctx.auth !== 'none' ? '- Never weaken sign-in to make something work: the API must check every write. See `docs/auth.md`.\n' : ''}${generated.length > 0 ? `- Never edit generated files:\n${generated.map((line) => `  - ${line}`).join('\n')}\n` : ''}${
+		skills
+			? '- Commit with the `commit` skill: the hooks reject anything else.\n- Before saying a task is done, verify it with the `verify-changes` skill and report what you ran.\n'
+			: '- Commit with Conventional Commits (`.githooks/config` lists the types and scopes); never add `Co-authored-by`.\n- Before saying a task is done, run the checks below for what you changed and report what you ran.\n'
+	}${skills ? `\n${skillsSection}\n` : ''}
+${checks(ctx)}`;
 }
 
 // Next.js changes faster than any model's training data, and ships its docs for the installed version.
@@ -176,7 +216,7 @@ function nextRule(ctx: Context): string {
 `;
 }
 
-function verifySkill(ctx: Context): string {
+function checks(ctx: Context): string {
 	const rows: string[] = [];
 	const backend = ctx.backends[0];
 	if (backend) {
@@ -191,7 +231,7 @@ function verifySkill(ctx: Context): string {
 		}
 		if (ctx.hasDatabase) {
 			rows.push(
-				'| Entity or `AppDbContext` | the `ef-migration` skill | A reviewed migration must exist |',
+				`| Entity or \`AppDbContext\` | ${ctx.answers.skills ? 'the `ef-migration` skill' : '`just migration-add <Name>`, then review it'} | A reviewed migration must exist |`,
 			);
 		}
 	}
@@ -221,30 +261,13 @@ function verifySkill(ctx: Context): string {
 		rows.push('| Anything | `just fmt-check` | `just fmt` fixes it |');
 	}
 
-	return `---
-name: verify-changes
-description: Pick and run the smallest set of checks that proves a change works, mirroring what CI and the git hooks enforce. Use before reporting a task done or before committing.
----
+	return `## Checks
 
-# Verify changes
-
-Run only what the change touches, cheapest first, and stop at the first failure. \`just check\` runs everything
-(including Docker-based tests): use it before a pull request, not after a one-file edit.
-
-Start with \`git status --short\`.
+Run only what a change touches, cheapest first. \`just check\` runs everything, including Docker-based tests: use it
+before a pull request, not after a one-file edit.
 
 | Changed | Run | Notes |
 |---|---|---|
 ${rows.join('\n')}
-
-## Reading failures
-
-- Long output: \`... 2>&1 | tail -40\`. Errors are at the end.
-- \`dotnet build\` prints each error twice; fix the first and rebuild.
-- "Docker isn't running" from the API tests is the environment, not your change. Say so.
-
-## Finish
-
-Report what you ran and the result. If you skipped a check, say so instead of implying it passed.
 `;
 }
