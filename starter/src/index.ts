@@ -22,6 +22,7 @@ import {
 	summary,
 } from './flow.ts';
 import { generate } from './generate.ts';
+import { settleGitHubOwner } from './github.ts';
 import {
 	type Answers,
 	databaseLabels,
@@ -71,7 +72,9 @@ async function main(): Promise<void> {
 	if (values.preset) {
 		config = mergeConfig(config, await readPreset(values.preset));
 	}
-	if (interactive && config.github?.collaborators === undefined) {
+	const owner = await settleGitHubOwner(config, interactive);
+	config = { ...config, github: { ...config.github, owner } };
+	if (interactive && owner && config.github?.collaborators === undefined) {
 		const collaborators = await askCollaborators();
 		config = { ...config, github: { ...config.github, collaborators } };
 		saveUserConfig({
@@ -209,7 +212,7 @@ async function checkName(
 	if (existsSync(target) && readdirSync(target).length > 0) {
 		return `The folder ${name}/ already exists here and isn't empty.`;
 	}
-	const owner = config.github?.owner ?? ghUser;
+	const owner = config.github?.owner;
 	if (owner) {
 		const token = await run('gh', ['auth', 'token', '--user', owner]);
 		const env = token.code === 0 ? { GH_TOKEN: token.output.trim() } : {};

@@ -36,7 +36,7 @@ import { validateAppName, validateProjectName } from './naming.ts';
 export class Cancelled extends Error {}
 
 /** Turns clack's cancel symbol (Ctrl+C, Esc) into an exception, so every prompt doesn't need its own check. */
-async function ask<T>(prompt: Promise<T>): Promise<Exclude<T, symbol>> {
+export async function ask<T>(prompt: Promise<T>): Promise<Exclude<T, symbol>> {
 	const value = await prompt;
 	if (p.isCancel(value)) {
 		throw new Cancelled();
@@ -601,18 +601,18 @@ async function askHosting(answers: Answers, initial: Hosting): Promise<Hosting> 
 
 async function askGitHub(
 	env: FlowEnvironment,
+	name: string,
 	current: Answers['github'],
 ): Promise<Answers['github']> {
-	const owner = env.config.github?.owner ?? env.ghUser;
+	// Settled before the questions (github.ts), where gh's login is checked and fixed.
+	const owner = env.config.github?.owner;
 	if (!owner) {
-		p.log.info(
-			"GitHub: skipped, because gh isn't logged in. Run gh auth login, then push the repository yourself.",
-		);
+		p.log.info('GitHub: no repository this time. Push the project yourself whenever you like.');
 		return { create: false, collaborators: [] };
 	}
 	const create = await ask(
 		p.confirm({
-			message: `Create a private repository ${pc.cyan(`${owner}/…`)} on GitHub?`,
+			message: `Create the private repository ${pc.cyan(`${owner}/${name}`)} on GitHub?`,
 			initialValue: current.create,
 		}),
 	);
@@ -652,8 +652,8 @@ export function defaultAnswers(name: string, env: FlowEnvironment): Answers {
 		packageManager: 'pnpm',
 		branches: [...defaultBranches],
 		github: {
-			create: Boolean(env.config.github?.owner ?? env.ghUser),
-			owner: env.config.github?.owner ?? env.ghUser,
+			create: Boolean(env.config.github?.owner),
+			owner: env.config.github?.owner,
 			collaborators,
 		},
 		secrets: { repoUrl: env.config.secrets?.repoUrl },
@@ -719,7 +719,7 @@ export async function runFlow(env: FlowEnvironment): Promise<Answers> {
 	answers.extras = await askExtras(answers.extras);
 	answers.skills = await askSkillsFor(env, answers);
 	answers.hosting = await askHosting(answers, answers.hosting);
-	answers.github = await askGitHub(env, answers.github);
+	answers.github = await askGitHub(env, answers.name, answers.github);
 
 	for (;;) {
 		p.note(summary(answers), 'Summary');
@@ -799,7 +799,7 @@ async function edit(env: FlowEnvironment, answers: Answers): Promise<void> {
 	} else if (section === 'skills') {
 		answers.skills = await askSkillsFor(env, answers);
 	} else if (section === 'github') {
-		answers.github = await askGitHub(env, answers.github);
+		answers.github = await askGitHub(env, answers.name, answers.github);
 	}
 	if (!answers.apps.some((app) => app.kind === 'backend')) {
 		answers.databases = [];

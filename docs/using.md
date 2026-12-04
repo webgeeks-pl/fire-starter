@@ -56,6 +56,12 @@ Things that mustn't be in a public npm package (GitHub accounts, collaborators, 
 }
 ```
 
+Before any question, the starter checks that `gh` is logged in to the account new repositories go to, with the
+right to create private ones. The first time, it asks which account that is: one `gh` is logged in to, another
+(it runs `gh auth login` for it, then switches `gh` back to the account you had active), or none. It saves the
+answer there. When the saved account isn't logged in, it offers the login, another account just this once, or no
+repository.
+
 The starter asks for collaborators once and saves them there. The account `gh` is logged in with is always added.
 Collaborators get an email invitation, except accounts also logged in to `gh` on your machine (`gh auth login`
 adds a second one): the starter accepts those for you.
