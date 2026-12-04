@@ -233,9 +233,7 @@ export function skillTags(answers: Answers): Set<string> {
 		if (wordpress.options.shop) {
 			tags.add('woocommerce');
 		}
-		if (wordpress.options.react) {
-			tags.add('react');
-		}
+		// Not react: those skills are for a React app; WordPress's own block skill covers blocks.
 	}
 	return tags;
 }
