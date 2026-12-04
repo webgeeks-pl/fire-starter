@@ -403,6 +403,11 @@ Add it to ~/.config/webgeeks/starter.json ({"skills": {"repoUrl": "<git url>"}})
 		}
 	}
 	if commit == "" || !team.has(commit) {
+		// One clone serves every project on the machine, and they needn't all use the same repository.
+		if out, err := run.Output(team.dir, "git", "remote", "set-url", "origin", url); err != nil {
+			ui.Warn("Skipped agent skills: %s", out)
+			return nil, false
+		}
 		if out, err := run.Output(team.dir, "git", "fetch", "-q", "origin"); err != nil {
 			ui.Warn("Skipped agent skills: couldn't update team-skills (offline?).\n%s", out)
 			return nil, false
