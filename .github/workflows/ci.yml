@@ -76,6 +76,8 @@ jobs:
       - name: Generate a project
         working-directory: ${{ runner.temp }}
         run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.com"
           @'
           {
             "apps": [{ "kind": "frontend", "framework": "react", "name": "web", "options": { "styling": "css", "uiLibrary": "none" } }],
@@ -87,6 +89,11 @@ jobs:
           '@ | Set-Content answers.json
           node "$env:GITHUB_WORKSPACE\starter\src\index.ts" wintest --config answers.json
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: The packages really got installed
+        working-directory: ${{ runner.temp }}/wintest
+        run: |
+          npm ls --depth 0
+          if (-not (Test-Path node_modules/vite)) { throw 'node_modules/vite is missing: installing did nothing.' }
       - name: Recipe arguments arrive whole, through npm run and its --
         working-directory: ${{ runner.temp }}/wintest
         run: |
