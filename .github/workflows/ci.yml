@@ -45,3 +45,63 @@ jobs:
       - run: go test ./...
       # The launchers must build for every platform they download for.
       - run: GOOS=windows go build -o /dev/null . && GOOS=darwin GOARCH=arm64 go build -o /dev/null .
+
+  # Real Windows, for what no Linux machine can show: how Windows PowerShell 5.1 hands recipe arguments over, and
+  # geek's Windows build running a generated project.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: geek/go.mod
+          cache-dependency-path: geek/go.sum
+      - run: pnpm install --frozen-lockfile
+      - run: choco install just --no-progress -y
+      - name: Build geek where generated projects look for it
+        # So this commit's geek runs, not a downloaded release.
+        run: |
+          $version = node -e "import('./starter/src/versions.ts').then((m) => console.log(m.geek.version))"
+          go build -C geek -ldflags "-X main.version=$version" -o "$env:LOCALAPPDATA\webgeeks\geek\$version\geek.exe" .
+          "GEEK_VERSION=$version" >> $env:GITHUB_ENV
+      - name: Generate a project
+        working-directory: ${{ runner.temp }}
+        run: |
+          @'
+          {
+            "apps": [{ "kind": "frontend", "framework": "react", "name": "web", "options": { "styling": "css", "uiLibrary": "none" } }],
+            "databases": [],
+            "packageManager": "npm",
+            "content": "clean",
+            "extras": { "tests": false, "hooks": false, "ci": false, "deploy": false, "vscode": false, "ai": false }
+          }
+          '@ | Set-Content answers.json
+          node "$env:GITHUB_WORKSPACE\starter\src\index.ts" wintest --config answers.json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Recipe arguments arrive whole, through npm run and its --
+        working-directory: ${{ runner.temp }}/wintest
+        run: |
+          'console.log(JSON.stringify(process.argv.slice(2)))' | Set-Content apps/web/print-args.js
+          node -e "const f = 'apps/web/package.json'; const p = JSON.parse(require('fs').readFileSync(f, 'utf8')); p.scripts.start = 'node print-args.js'; require('fs').writeFileSync(f, JSON.stringify(p, null, 2))"
+          $out = just web "O nas" --port 1 | Select-Object -Last 1
+          Write-Output "just web printed: $out"
+          if ($out -ne '["O nas","--port","1"]') { throw "Arguments changed on the way: $out" }
+      - name: geek runs from the project
+        working-directory: ${{ runner.temp }}/wintest
+        run: |
+          $out = ./geek.cmd version
+          Write-Output "geek version printed: $out"
+          if ("$out" -notmatch [regex]::Escape($env:GEEK_VERSION)) { throw "Expected geek $env:GEEK_VERSION" }
+          just --list
+          # Fails on purpose here (no secrets key on a fresh runner); it only has to run and report.
+          just doctor
+          $global:LASTEXITCODE = 0
