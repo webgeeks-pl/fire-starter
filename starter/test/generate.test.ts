@@ -259,6 +259,15 @@ const variants: Record<string, Answers> = {
 		databases: [],
 		extras: { ...defaultExtras, tests: false },
 	}),
+	'wordpress shop on a bought theme': answers({
+		apps: [
+			wordpressApp({
+				parentTheme: 'flatsome',
+				parentThemeFrom: 'https://themeforest.net/downloads',
+			}),
+		],
+		databases: [],
+	}),
 };
 
 describe.each(Object.entries(variants))('%s', (_, input) => {
@@ -984,6 +993,24 @@ describe('wordpress', () => {
 		expect([...shop.keys()].some((path) => path.startsWith('wp-content/'))).toBe(false);
 	});
 
+	it('installs a bought parent theme from its zip, here and on the hosting', () => {
+		const bought = generate(variants['wordpress shop on a bought theme']!).render();
+		expect(JSON.parse(bought.get('apps/site/site.json')!).themeFrom).toBe(
+			'https://themeforest.net/downloads',
+		);
+		expect(bought.get('apps/site/theme/style.css')).toContain('Template: flatsome');
+		expect(bought.get('apps/site/setup.php')).toContain("$site['themeFrom']");
+		expect(bought.get('.github/workflows/deploy.yml')).toContain(
+			'The flatsome theme is not installed there',
+		);
+		expect(bought.get('.github/workflows/deploy.yml')).not.toContain('theme install flatsome');
+		expect(bought.get('docs/wordpress.md')).toContain('is a bought theme');
+		expect(JSON.parse(shop.get('apps/site/site.json')!).themeFrom).toBeUndefined();
+		expect(shop.get('.github/workflows/deploy.yml')).toContain(
+			'theme install twentytwentyfive',
+		);
+	});
+
 	it('offers shop plugins only with a shop', () => {
 		const siteJson = JSON.parse(site.get('apps/site/site.json')!);
 		expect(siteJson.plugins).toEqual(['wordpress-seo']);
@@ -1038,7 +1065,10 @@ describe('wordpress', () => {
 		const justfile = shop.get('justfile')!;
 		expect(justfile).toContain('[positional-arguments]');
 		expect(justfile).toContain('wp "$@"');
-		expect(justfile).toMatch(/\[windows\]\n\[group\("wordpress"\)\]/);
+		// On Windows, as a PowerShell script: a line would get the arguments pasted together.
+		expect(justfile).toContain('[extension(".ps1")]');
+		expect(justfile).toContain('-ExecutionPolicy", "Bypass", "-File")]');
+		expect(justfile).toContain('wp @args');
 	});
 
 	it('leaves synced skills out of Prettier', () => {

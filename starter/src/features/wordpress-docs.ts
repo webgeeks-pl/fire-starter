@@ -79,7 +79,7 @@ done). It adds what's missing and changes nothing else.
   then \`just wp-setup\`. On staging and production, install it in wp-admin.
 - **Paid, or from its maker's site**: add it to \`manual\` with its folder name and its download page (\`from\`).
   If the maker has a link that always gives the latest zip, put it in \`download\` and \`just wp-setup\` installs
-  from it. Otherwise put the zip in \`${paths.dir}/manual-plugins/\` (git ignores it) and run \`just wp-setup\`.
+  from it. Otherwise put the zip in \`${paths.dir}/downloads/\` (git ignores it) and run \`just wp-setup\`.
 
 Prefer a free plugin from wordpress.org: it updates from wp-admin, and the client doesn't pay for it every year.
 
@@ -96,7 +96,15 @@ ${app.options.shop ? '| Shop | WooCommerce | Locally the store is set up for Pol
 ## Changing how it looks
 
 Our theme is a child of \`${app.options.parentTheme}\`: it holds only what we changed, and everything else comes from
-the parent. When the parent updates, what we didn't change updates with it and what we changed stays ours.
+the parent. When the parent updates, what we didn't change updates with it and what we changed stays ours.${
+			app.options.parentThemeFrom
+				? `
+
+\`${app.options.parentTheme}\` is a bought theme, so it isn't in git: download its zip from ${app.options.parentThemeFrom}
+into \`${paths.dir}/downloads/\` before \`just setup\`. On staging and production it's uploaded in wp-admin, and it
+updates there with its licence key.`
+				: ''
+		}
 
 | Change | Lands in \`${paths.theme}/\` as |
 |---|---|

@@ -110,3 +110,20 @@ export function wordpressPlugins(options: WordpressOptions): WordpressPlugin[] {
 		...chosen.flatMap((feature) => wordpressFeatures[feature].plugins),
 	];
 }
+
+/**
+ * Whether wordpress.org has a theme with this slug; undefined when it couldn't be asked (offline), so the question
+ * doesn't block anyone.
+ */
+export async function onWordpressOrg(theme: string): Promise<boolean | undefined> {
+	const url = `https://api.wordpress.org/themes/info/1.2/?action=theme_information&request%5Bslug%5D=${encodeURIComponent(theme)}`;
+	try {
+		const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+		if (response.ok) {
+			return true;
+		}
+		return response.status === 404 ? false : undefined;
+	} catch {
+		return undefined;
+	}
+}

@@ -80,8 +80,10 @@ export type WordpressOptions = {
 	features: WordpressFeature[];
 	/** React in our plugin, built with WordPress's own tooling, for interactive parts like a product configurator. */
 	react: boolean;
-	/** The wordpress.org theme our child theme builds on. */
+	/** The theme our child theme builds on: its wordpress.org slug, or the folder a bought theme's zip unpacks to. */
 	parentTheme: string;
+	/** Where a bought parent theme is downloaded from; unset for one from wordpress.org. */
+	parentThemeFrom?: string;
 };
 
 // WordPress renders the pages itself, so a WordPress project is that one app.

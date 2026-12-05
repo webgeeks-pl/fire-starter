@@ -15,6 +15,8 @@ export type Recipe = {
 	 * and PowerShell has no "$@".
 	 */
 	windowsLines?: string[];
+	/** With windowsLines: run them as a PowerShell script, where $args holds the arguments as given. */
+	windowsScript?: boolean;
 };
 
 export type Command = {

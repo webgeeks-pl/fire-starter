@@ -34,7 +34,12 @@ import {
 	wordpressOf,
 } from './model.ts';
 import { validateAppName, validateProjectName } from './naming.ts';
-import { wordpressDefaults, wordpressFeatures, wordpressFeaturesFor } from './wordpress.ts';
+import {
+	onWordpressOrg,
+	wordpressDefaults,
+	wordpressFeatures,
+	wordpressFeaturesFor,
+} from './wordpress.ts';
 
 export class Cancelled extends Error {}
 
@@ -322,7 +327,8 @@ async function customizeWordpress(
 	);
 	const parentTheme = await ask(
 		p.text({
-			message: 'Parent theme (its wordpress.org slug)',
+			message:
+				"Parent theme (its wordpress.org slug, or the folder a bought theme's zip unpacks to)",
 			initialValue: options.parentTheme,
 			validate: (value) =>
 				/^[a-z0-9-]+$/.test(value ?? '')
@@ -330,7 +336,19 @@ async function customizeWordpress(
 					: 'Lowercase letters, digits and dashes',
 		}),
 	);
-	return { shop, features, react, parentTheme };
+	if ((await onWordpressOrg(parentTheme)) !== false) {
+		return { shop, features, react, parentTheme };
+	}
+	const parentThemeFrom = await ask(
+		p.text({
+			message: `${parentTheme} isn't on wordpress.org. Where is it downloaded from (for the team's setup instructions)?`,
+			placeholder: 'https://themeforest.net/downloads',
+			initialValue: options.parentThemeFrom ?? '',
+			validate: (value) =>
+				/^https?:\/\/\S+$/.test(value ?? '') ? undefined : 'A link, starting with https://',
+		}),
+	);
+	return { shop, features, react, parentTheme, parentThemeFrom };
 }
 
 async function askApp(apps: App[], existing?: App): Promise<App> {

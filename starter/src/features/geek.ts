@@ -61,7 +61,8 @@ export function geek(ctx: Context): void {
 			dev.push({ name: 'blocks', run: ctx.pm.run(paths.pkg, 'start') });
 		}
 	} else if (ctx.hasCompose) {
-		dev.push({ name: 'db', run: 'docker compose up -d --wait', keepRunning: true });
+		// Stopped again when just dev ends, data kept; just db-up runs them on their own, e.g. for migrations.
+		dev.push({ name: 'db', run: 'docker compose up -d --wait', stop: 'docker compose stop' });
 	}
 	for (const app of ctx.backends) {
 		dev.push({

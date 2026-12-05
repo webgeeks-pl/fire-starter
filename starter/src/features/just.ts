@@ -64,13 +64,22 @@ function title(group: string): string {
 
 function renderRecipe(recipe: Recipe): string[] {
 	if (recipe.windowsLines) {
-		const { windowsLines, ...rest } = recipe;
+		const { windowsLines, windowsScript, ...rest } = recipe;
 		return [
 			'[unix]',
 			'[positional-arguments]',
 			...renderRecipe(rest),
 			'',
 			'[windows]',
+			// A script gets the arguments one by one, where a line only gets them pasted together. Windows refuses to
+			// run .ps1 files unless told to, and PowerShell only runs a -File that ends in .ps1.
+			...(windowsScript
+				? [
+						'[positional-arguments]',
+						'[script("powershell.exe", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File")]',
+						'[extension(".ps1")]',
+					]
+				: []),
 			...renderRecipe({ ...rest, lines: windowsLines }),
 		];
 	}

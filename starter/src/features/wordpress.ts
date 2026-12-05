@@ -57,8 +57,8 @@ export function wordpress(ctx: Context): void {
 	project.addFile(`${paths.dir}/setup.php`, setupScript(ctx, app, paths));
 	project.addFile(`${paths.dir}/theme-save.php`, themeSaveScript(ctx, paths));
 	project.addFile(`${paths.plugin}/includes/design-for-admins.php`, designForAdmins(ctx, paths));
-	// Zips of plugins that aren't on wordpress.org; their licences don't let us commit them, and they change.
-	project.addFile(`${paths.dir}/manual-plugins/.gitignore`, '*\n!.gitignore\n');
+	// Zips of plugins and themes that aren't on wordpress.org; their licences don't let us commit them, and they change.
+	project.addFile(`${paths.dir}/downloads/.gitignore`, '*\n!.gitignore\n');
 
 	project.addFile('compose.yaml', compose(paths));
 	project.addFile(
@@ -105,11 +105,12 @@ export function wordpress(ctx: Context): void {
 		group: 'wordpress',
 		name: 'wp-setup',
 		doc: `Install WordPress and the plugins in ${paths.dir}/site.json locally; safe to run again`,
+		// It needs the site running, and stops it afterwards, also when it fails: just dev starts it for working on.
 		lines: [
-			'docker compose up -d --wait',
-			'docker compose run --rm cli wp eval-file /site/setup.php --skip-wordpress',
-			// It needed the site running; just dev starts it for working on.
-			'docker compose stop',
+			'docker compose up -d --wait && docker compose run --rm cli wp eval-file /site/setup.php --skip-wordpress; status=$?; docker compose stop; exit $status',
+		],
+		windowsLines: [
+			'docker compose up -d --wait; if ($LASTEXITCODE -eq 0) { docker compose run --rm cli wp eval-file /site/setup.php --skip-wordpress }; $status = $LASTEXITCODE; docker compose stop; exit $status',
 		],
 	});
 	project.addRecipe({
@@ -118,7 +119,8 @@ export function wordpress(ctx: Context): void {
 		params: '+args',
 		doc: 'Any WP-CLI command on the local site, e.g. just wp plugin list',
 		lines: ['docker compose run --rm cli wp "$@"'],
-		windowsLines: ['docker compose run --rm cli wp {{ args }}'],
+		windowsLines: ['docker compose run --rm cli wp @args', 'exit $LASTEXITCODE'],
+		windowsScript: true,
 	});
 	project.addRecipe({
 		group: 'wordpress',
@@ -543,6 +545,7 @@ function siteJson(app: WordpressApp): Record<string, unknown> {
 	return {
 		language: 'pl_PL',
 		theme: app.options.parentTheme,
+		...(app.options.parentThemeFrom ? { themeFrom: app.options.parentThemeFrom } : {}),
 		plugins: plugins.flatMap((plugin) => ('slug' in plugin ? [plugin.slug] : [])),
 		manual: plugins.flatMap((plugin) => ('slug' in plugin ? [] : [plugin])),
 		// Only on our machines: just theme-save uses it to write Site Editor changes into the theme.
@@ -603,9 +606,27 @@ if ( ! ${paths.prefix}_wp( 'core is-installed', false ) ) {
 	${paths.prefix}_wp( "rewrite structure '/%postname%/'" );
 }
 
+// Zips downloaded by hand, by the folder each unpacks to.
+$${paths.prefix}_zips = array();
+foreach ( (array) glob( __DIR__ . '/downloads/*.zip' ) as $zip ) {
+	$archive = new ZipArchive();
+	if ( true !== $archive->open( $zip ) ) {
+		WP_CLI::warning( basename( $zip ) . " isn't a zip file." );
+		continue;
+	}
+	$${paths.prefix}_zips[ strtok( $archive->getNameIndex( 0 ), '/' ) ] = $zip;
+	$archive->close();
+}
+
 WP_CLI::log( 'Theme…' );
 if ( ! ${paths.prefix}_wp( 'theme is-installed ' . $site['theme'], false ) ) {
-	${paths.prefix}_wp( 'theme install ' . $site['theme'] );
+	if ( isset( $${paths.prefix}_zips[ $site['theme'] ] ) ) {
+		${paths.prefix}_wp( 'theme install ' . escapeshellarg( $${paths.prefix}_zips[ $site['theme'] ] ) );
+	} elseif ( ! empty( $site['themeFrom'] ) ) {
+		WP_CLI::error( "Our theme is built on {$site['theme']}, which isn't installed: download its zip from {$site['themeFrom']} into ${paths.dir}/downloads/ and run just wp-setup again." );
+	} else {
+		${paths.prefix}_wp( 'theme install ' . $site['theme'] );
+	}
 }
 ${paths.prefix}_wp( 'theme activate ${paths.slug}' );
 
@@ -617,16 +638,9 @@ if ( $${paths.prefix}_plugins ) {
 	${paths.prefix}_wp( 'plugin install ' . implode( ' ', $${paths.prefix}_plugins ) . ' --activate' );
 }
 
-// Plugins from their makers' sites: any zip in manual-plugins/ that isn't installed yet.
-foreach ( (array) glob( __DIR__ . '/manual-plugins/*.zip' ) as $zip ) {
-	$archive = new ZipArchive();
-	if ( true !== $archive->open( $zip ) ) {
-		WP_CLI::warning( basename( $zip ) . " isn't a zip file." );
-		continue;
-	}
-	$folder = strtok( $archive->getNameIndex( 0 ), '/' );
-	$archive->close();
-	if ( ! ${paths.prefix}_wp( "plugin is-installed $folder", false ) ) {
+// Plugins from their makers' sites: any other zip in downloads/ that isn't installed yet.
+foreach ( $${paths.prefix}_zips as $folder => $zip ) {
+	if ( $folder !== $site['theme'] && ! ${paths.prefix}_wp( "plugin is-installed $folder", false ) ) {
 		${paths.prefix}_wp( 'plugin install ' . escapeshellarg( $zip ) . ' --activate' );
 	}
 }
@@ -638,7 +652,7 @@ foreach ( $site['manual'] as $plugin ) {
 		${paths.prefix}_wp( 'plugin install ' . escapeshellarg( $plugin['download'] ) . ' --activate', false );
 	}
 	if ( ! ${paths.prefix}_wp( 'plugin is-installed ' . $plugin['folder'], false ) ) {
-		WP_CLI::warning( "{$plugin['name']} isn't installed: download its zip from {$plugin['from']} into ${paths.dir}/manual-plugins/ and run just wp-setup again." );
+		WP_CLI::warning( "{$plugin['name']} isn't installed: download its zip from {$plugin['from']} into ${paths.dir}/downloads/ and run just wp-setup again." );
 	}
 }
 
@@ -710,6 +724,16 @@ ${wordpressEnv}
       # Apache as you, not www-data, so what WordPress writes into the theme (just theme-save) is yours to commit.
       APACHE_RUN_USER: '#\${WP_UID:-1000}'
       APACHE_RUN_GROUP: '#\${WP_GID:-1000}'
+    # Apache looks up that user's name, and the image has no user with your ID: without one it warns at every start.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        grep -q '^[^:]*:[^:]*:\${WP_UID:-1000}:' /etc/passwd || echo 'site:x:\${WP_UID:-1000}:\${WP_GID:-1000}::/var/www:/usr/sbin/nologin' >> /etc/passwd
+        grep -q '^[^:]*:[^:]*:\${WP_GID:-1000}:' /etc/group || echo 'site:x:\${WP_GID:-1000}:' >> /etc/group
+        exec docker-entrypoint.sh "$$@"
+      - docker-entrypoint.sh
+    command: [apache2-foreground]
     configs:
       - source: php
         target: /usr/local/etc/php/conf.d/zz-local.ini

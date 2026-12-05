@@ -42,6 +42,11 @@ function workflow(ctx: Context, app: WordpressApp): string {
 	) => `          tar -czf - -C ${from} ${exclude}. | ssh -F ~/.ssh/config site "set -e; cd $dir; t=${to}
             rm -rf \\$t.new \\$t.old; mkdir -p \\$t.new; tar -xzf - -C \\$t.new
             if [ -e \\$t ]; then mv \\$t \\$t.old; fi; mv \\$t.new \\$t; rm -rf \\$t.old"`;
+	const theme = app.options.parentTheme;
+	// A bought theme can't be installed from wordpress.org: it's uploaded once, in that site's wp-admin.
+	const parentTheme = app.options.parentThemeFrom
+		? `$WP_CLI theme is-installed ${theme} || { echo '::error::The ${theme} theme is not installed there: upload its zip in wp-admin (Appearance, Themes, Add New, Upload).'; exit 1; }`
+		: `$WP_CLI theme is-installed ${theme} || $WP_CLI theme install ${theme}`;
 	const pluginExcludes = app.options.react
 		? '--exclude=./node_modules --exclude=./src --exclude=./package.json '
 		: '';
@@ -128,7 +133,7 @@ ${copy(paths.plugin, `wp-content/plugins/${paths.slug}`, pluginExcludes)}
       - name: Switch them on
         run: |
           ssh -F ~/.ssh/config site "set -e; cd $(printf %q "$SITE_PATH")
-            $WP_CLI theme is-installed ${app.options.parentTheme} || $WP_CLI theme install ${app.options.parentTheme}
+            ${parentTheme}
             $WP_CLI plugin activate ${paths.slug}; $WP_CLI theme activate ${paths.slug}; $WP_CLI cache flush"
           # A template edited on the site is stored there and shown instead of ours, so our change to it won't appear.
           edited=$(ssh -F ~/.ssh/config site "cd $(printf %q "$SITE_PATH") && $WP_CLI post list --post_type=wp_template,wp_template_part --field=post_name" | xargs)
@@ -169,7 +174,7 @@ Once per environment, here for ${staging}:
    on SSH access. Note the SSH host, port and user, and the folder WordPress is in.
 2. **The plugins**: in that wp-admin, install the ones in [\`${paths.dir}/site.json\`](../${paths.dir}/site.json)
    under \`plugins\` and \`manual\`, and the theme it names. Those under \`manual\` are uploaded as zips (Plugins →
-   Add New → Upload). Those under \`local\` are only for our machines. Give the client a Shop manager account, not an
+   Add New → Upload), and so is a bought theme, the one with \`themeFrom\` (Appearance → Themes → Add New → Upload). Those under \`local\` are only for our machines. Give the client a Shop manager account, not an
    administrator one (see [WordPress](wordpress.md#on-staging-and-production)).
 3. **The secrets**:
    \`\`\`sh

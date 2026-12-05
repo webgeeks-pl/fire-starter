@@ -26,6 +26,7 @@ import {
 import { generate } from './generate.ts';
 import { settleGitHubOwner } from './github.ts';
 import {
+	appDir,
 	type Answers,
 	databaseLabels,
 	defaultExtras,
@@ -166,7 +167,18 @@ async function main(): Promise<void> {
 		[
 			`cd ${answers.name}`,
 			...(site
-				? ['just setup', 'just dev', pc.dim('then open http://localhost:8080')]
+				? [
+						...(site.options.parentThemeFrom
+							? [
+									pc.dim(
+										`put ${site.options.parentTheme}'s zip (from ${site.options.parentThemeFrom}) in ${appDir(site)}/downloads/`,
+									),
+								]
+							: []),
+						'just setup',
+						'just dev',
+						pc.dim('then open http://localhost:8080'),
+					]
 				: ['just dev', ...(web ? [pc.dim('then open http://localhost:4200')] : [])]),
 			'',
 			pc.dim('Teammates start with docs/getting-started.md.'),

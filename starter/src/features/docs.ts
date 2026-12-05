@@ -105,7 +105,14 @@ This creates your personal key and prints a line for a teammate to run. Send it 
 you can read every secret the project needs. [How secrets work](secrets.md).
 
 ## 3. Install and run
-
+${
+	ctx.wordpress?.options.parentThemeFrom
+		? `
+The site is built on a bought theme, which isn't in git: download \`${ctx.wordpress.options.parentTheme}\`'s zip from
+${ctx.wordpress.options.parentThemeFrom} into \`${appDir(ctx.wordpress)}/downloads/\` first.
+`
+		: ''
+}
 \`\`\`sh
 just setup    # packages, tools and secrets${ctx.wordpress ? ', then WordPress and its plugins in Docker' : ''}
 just dev      # everything at once; Ctrl+C stops it
@@ -136,9 +143,7 @@ function nodePrerequisite(ctx: Context): string {
 function dailyWork(ctx: Context): Doc {
 	const rows = [
 		'| `just dev` | Start everything. Ctrl+C stops it all' +
-			(ctx.hasCompose
-				? ', except Docker services such as the database, which keep running'
-				: '') +
+			(ctx.hasCompose ? ', Docker services included; their data stays' : '') +
 			' |',
 		...(ctx.wordpress
 			? [
