@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gitHubSetup, parseAccounts } from '../src/github.ts';
+import { ghInstallSteps, gitHubSetup, parseAccounts } from '../src/github.ts';
 
 // The shape of `gh auth status --json hosts`.
 const status = JSON.stringify({
@@ -61,5 +61,40 @@ describe('GitHub setup', () => {
 
 	it('knows when gh is missing', () => {
 		expect(gitHubSetup('friend', undefined)).toEqual({ kind: 'no-gh' });
+	});
+});
+
+describe('installing gh', () => {
+	const has = (...commands: string[]) => new Set(commands);
+
+	it("uses the machine's own package manager", () => {
+		expect(ghInstallSteps('darwin', has('brew'), false)).toEqual([['brew', 'install', 'gh']]);
+		expect(ghInstallSteps('win32', has('winget'), false)?.[0]?.slice(0, 4)).toEqual([
+			'winget',
+			'install',
+			'--id',
+			'GitHub.cli',
+		]);
+		expect(ghInstallSteps('linux', has('sudo', 'dnf'), false)).toEqual([
+			['sudo', 'dnf', 'install', '-y', 'gh'],
+		]);
+		expect(ghInstallSteps('linux', has('sudo', 'apt-get'), false)).toEqual([
+			['sudo', 'apt-get', 'update'],
+			['sudo', 'apt-get', 'install', '-y', 'gh'],
+		]);
+		expect(ghInstallSteps('linux', has('sudo', 'pacman'), false)).toEqual([
+			['sudo', 'pacman', '-S', '--noconfirm', 'github-cli'],
+		]);
+	});
+
+	it('needs no sudo as root', () => {
+		expect(ghInstallSteps('linux', has('dnf'), true)).toEqual([['dnf', 'install', '-y', 'gh']]);
+	});
+
+	it('gives up without a package manager it knows', () => {
+		expect(ghInstallSteps('darwin', has(), false)).toBeUndefined();
+		expect(ghInstallSteps('win32', has(), false)).toBeUndefined();
+		expect(ghInstallSteps('linux', has('dnf'), false)).toBeUndefined();
+		expect(ghInstallSteps('linux', has('sudo', 'zypper'), false)).toBeUndefined();
 	});
 });

@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import pc from 'picocolors';
 import { readUserConfig, saveUserConfig, type UserConfig, configPath } from './config.ts';
@@ -82,6 +84,7 @@ export async function settleGitHubOwner(
 	let owner = config.github?.owner;
 	// Saved only once it works, so a typo or a failed login doesn't stick.
 	const firstTime = !owner;
+	let triedInstall = false;
 	for (;;) {
 		const setup = gitHubSetup(owner, accounts);
 		if (setup.kind === 'ready') {
@@ -97,6 +100,13 @@ export async function settleGitHubOwner(
 			return setup.owner;
 		}
 		if (setup.kind === 'no-gh') {
+			if (interactive && !triedInstall) {
+				triedInstall = true;
+				if (await installGh()) {
+					accounts = await ghAccounts();
+					continue;
+				}
+			}
 			p.log.warn(
 				`gh (GitHub's command line) isn't installed, so the starter can't create the GitHub repository.\nInstall it from ${pc.cyan('https://cli.github.com')} and run ${pc.cyan('gh auth login')}, or push the project yourself afterwards.`,
 			);
@@ -138,6 +148,124 @@ export async function settleGitHubOwner(
 			accounts = await ghAccounts();
 		}
 	}
+}
+
+/**
+ * The commands that install gh with this machine's own package manager, in order, or undefined when it has none we
+ * know. A package manager keeps gh updated; a copy downloaded by the starter would never be.
+ */
+export function ghInstallSteps(
+	platform: NodeJS.Platform,
+	available: Set<string>,
+	root: boolean,
+): string[][] | undefined {
+	if (platform === 'darwin') {
+		return available.has('brew') ? [['brew', 'install', 'gh']] : undefined;
+	}
+	if (platform === 'win32') {
+		return available.has('winget')
+			? [
+					[
+						'winget',
+						'install',
+						'--id',
+						'GitHub.cli',
+						'--exact',
+						'--source',
+						'winget',
+						'--accept-package-agreements',
+						'--accept-source-agreements',
+					],
+				]
+			: undefined;
+	}
+	const sudo = root ? [] : available.has('sudo') ? ['sudo'] : undefined;
+	if (!sudo) {
+		return undefined;
+	}
+	if (available.has('dnf')) {
+		return [[...sudo, 'dnf', 'install', '-y', 'gh']];
+	}
+	if (available.has('apt-get')) {
+		return [
+			[...sudo, 'apt-get', 'update'],
+			[...sudo, 'apt-get', 'install', '-y', 'gh'],
+		];
+	}
+	if (available.has('pacman')) {
+		return [[...sudo, 'pacman', '-S', '--noconfirm', 'github-cli']];
+	}
+	return undefined;
+}
+
+const packageManagers = ['brew', 'winget', 'sudo', 'dnf', 'apt-get', 'pacman'];
+
+/** Offers to install gh, and installs it. True once this process can run it. */
+async function installGh(): Promise<boolean> {
+	const available = new Set<string>();
+	for (const command of packageManagers) {
+		if ((await run(command, ['--version'])).code === 0) {
+			available.add(command);
+		}
+	}
+	const steps = ghInstallSteps(process.platform, available, process.getuid?.() === 0);
+	if (!steps) {
+		return false;
+	}
+	const shown = steps.map((step) => step.join(' ')).join(' && ');
+	const sudo = steps.some((step) => step[0] === 'sudo') ? ' It asks for your password.' : '';
+	const yes = await ask(
+		p.confirm({
+			message: `gh (GitHub's command line) isn't installed; the starter needs it to create the GitHub repository. Install it now with ${pc.cyan(shown)}?${sudo}`,
+			initialValue: true,
+		}),
+	);
+	if (!yes) {
+		return false;
+	}
+	for (const [command, ...args] of steps) {
+		if ((await runInTerminal(command!, args)) !== 0) {
+			p.log.error(`${pc.cyan(`${command} ${args.join(' ')}`)} didn't work.`);
+			return false;
+		}
+	}
+	if (process.platform === 'win32') {
+		findGhOnWindows();
+	}
+	if ((await run('gh', ['--version'])).code !== 0) {
+		p.log.warn(
+			"gh is installed, but this terminal can't find it yet. Open a new terminal and run the starter again.",
+		);
+		return false;
+	}
+	p.log.success('gh is installed.');
+	return true;
+}
+
+/** An install only reaches the PATH of terminals opened after it, and this process started before. */
+function findGhOnWindows(): void {
+	const folders = [
+		process.env.ProgramFiles,
+		process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Programs'),
+	]
+		.filter((folder): folder is string => Boolean(folder))
+		.map((folder) => join(folder, 'GitHub CLI'));
+	const folder = folders.find((candidate) => existsSync(join(candidate, 'gh.exe')));
+	if (folder) {
+		process.env.PATH = `${folder};${process.env.PATH ?? ''}`;
+	}
+}
+
+/** For commands that talk to the person: sudo's password, the package manager's progress. */
+function runInTerminal(command: string, args: string[]): Promise<number> {
+	return new Promise((resolve) => {
+		const child = spawn(command, args, {
+			stdio: 'inherit',
+			shell: process.platform === 'win32',
+		});
+		child.on('close', (code) => resolve(code ?? 1));
+		child.on('error', () => resolve(127));
+	});
 }
 
 function problem(setup: GitHubSetup): string {

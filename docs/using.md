@@ -69,6 +69,10 @@ right to create private ones. The first time, it asks which account that is: one
 answer there. When the saved account isn't logged in, it offers the login, another account just this once, or no
 repository.
 
+Without `gh`, it offers to install it with the computer's own package manager: Homebrew on macOS, winget on Windows,
+and dnf, apt or pacman on Linux, which ask for your password. Otherwise, or if you'd rather not, the project is
+created without a GitHub repository.
+
 The starter asks for collaborators once and saves them there. The account `gh` is logged in with is always added.
 Collaborators get an email invitation, except accounts also logged in to `gh` on your machine (`gh auth login`
 adds a second one): the starter accepts those for you.
