@@ -99,22 +99,7 @@ jobs:
         run: |
           'console.log(JSON.stringify(process.argv.slice(2)))' | Set-Content apps/web/print-args.js
           node -e "const f = 'apps/web/package.json'; const p = JSON.parse(require('fs').readFileSync(f, 'utf8')); p.scripts.start = 'node print-args.js'; require('fs').writeFileSync(f, JSON.stringify(p, null, 2))"
-          # TEMPORARY: where do the arguments get lost?
-          Get-Command npm -All | Format-Table -AutoSize | Out-String | Write-Output
-          just --dry-run web "O nas" --port 1 2>&1 | Write-Output
-          Write-Output '--- 1 just web, full output'; just web "O nas" --port 1 2>&1 | Write-Output
-          Write-Output '--- 2 -Command, quoted --'; powershell.exe -NoProfile -Command "npm run start -w apps/web '--' 'O nas' --port 1" 2>&1 | Write-Output
-          Write-Output '--- 3 -Command, bare --'; powershell.exe -NoProfile -Command "npm run start -w apps/web -- 'O nas' --port 1" 2>&1 | Write-Output
-          Write-Output '--- 4 -Command, npm.cmd'; powershell.exe -NoProfile -Command "npm.cmd run start -w apps/web -- 'O nas' --port 1" 2>&1 | Write-Output
-          'Write-Output ($args | ConvertTo-Json -Compress)' | Set-Content show.ps1
-          Write-Output '--- 5 what -File gives a script'; powershell.exe -NoProfile -ExecutionPolicy Bypass -File show.ps1 "O nas" --port 1 2>&1 | Write-Output
-          "npm run start -w apps/web '--' @args" | Set-Content t1.ps1
-          Write-Output '--- 6 script, npm, quoted --'; powershell.exe -NoProfile -ExecutionPolicy Bypass -File t1.ps1 "O nas" --port 1 2>&1 | Write-Output
-          "npm.cmd run start -w apps/web -- @args" | Set-Content t2.ps1
-          Write-Output '--- 7 script, npm.cmd, bare --'; powershell.exe -NoProfile -ExecutionPolicy Bypass -File t2.ps1 "O nas" --port 1 2>&1 | Write-Output
-          "npm run start -w apps/web -- @args" | Set-Content t3.ps1
-          Write-Output '--- 8 script, npm, bare --'; powershell.exe -NoProfile -ExecutionPolicy Bypass -File t3.ps1 "O nas" --port 1 2>&1 | Write-Output
-          $global:LASTEXITCODE = 0
+          Get-Command pnpm -All | Format-Table -AutoSize | Out-String | Write-Output
           $out = just web "O nas" --port 1 | Select-Object -Last 1
           Write-Output "just web printed: $out"
           if ($out -ne '["O nas","--port","1"]') { throw "Arguments changed on the way: $out" }

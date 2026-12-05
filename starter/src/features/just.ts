@@ -64,15 +64,17 @@ function title(group: string): string {
 
 function renderRecipe(recipe: Recipe): string[] {
 	// {{ args }} pastes the arguments into the line, so a quoted "O nas" arrives as two. On Windows they come whole as
-	// a PowerShell script's @args. There a bare -- ends PowerShell's own parameters and never reaches npm's PowerShell
-	// shim, so it's quoted.
+	// a PowerShell script's @args, but npm's and corepack's PowerShell wrappers (npm.ps1, pnpm.ps1) drop them all:
+	// their .cmd twins pass them on, -- included. Tested on a real Windows runner.
 	if (!recipe.windowsLines && recipe.lines.some((line) => line.includes('{{ args }}'))) {
 		return renderRecipe({
 			...recipe,
 			lines: recipe.lines.map((line) => line.replaceAll('{{ args }}', '"$@"')),
 			windowsLines: [
 				...recipe.lines.map((line) =>
-					line.replaceAll(' -- ', " '--' ").replaceAll('{{ args }}', '@args'),
+					line
+						.replace(/^(npm|npx|pnpm|yarn) /, '$1.cmd ')
+						.replaceAll('{{ args }}', '@args'),
 				),
 				'exit $LASTEXITCODE',
 			],

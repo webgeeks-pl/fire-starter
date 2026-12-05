@@ -975,6 +975,10 @@ describe('agent skills', () => {
 		// On Windows, as a PowerShell script's @args.
 		expect(justfile).toContain('./geek secrets members @args');
 		expect(justfile).not.toContain('{{ args }}');
+		// npm.ps1 drops a script's @args; npm.cmd passes them on.
+		expect(
+			generate(variants['npm, with react and the contract']!).render().get('justfile'),
+		).toContain('npm.cmd run start -w apps/web -- @args');
 	});
 
 	it('installs them with the project and offers updates', () => {
