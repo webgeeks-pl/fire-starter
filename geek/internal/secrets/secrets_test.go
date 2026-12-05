@@ -9,6 +9,9 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/webgeeks-pl/fire-starter/geek/internal/project"
+	"github.com/webgeeks-pl/fire-starter/geek/internal/vault"
 )
 
 func TestEmptyValuesKeepsShape(t *testing.T) {
@@ -134,5 +137,32 @@ func TestACloneOfAnotherRepositoryIsReplaced(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(cache+".previous", "members.txt")); err != nil {
 		t.Errorf("the old clone wasn't kept: %v", err)
+	}
+}
+
+func TestIsMemberGoesByTheLocalCopy(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("GEEK_SECRETS_REPO", "git@example.com:team/team-secrets.git")
+	key := &vault.Key{Public: "age1me"}
+	p := &project.Project{}
+	if _, known := IsMember(p, key); known {
+		t.Error("without a fetched copy, membership can't be known")
+	}
+	dir := filepath.Join(cache, "webgeeks", "team-secrets")
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "members.txt"), []byte("someone age1other\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if member, known := IsMember(p, key); member || !known {
+		t.Errorf("not in members.txt: member=%v known=%v", member, known)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "members.txt"), []byte("someone age1other\nme age1me\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if member, _ := IsMember(p, key); !member {
+		t.Error("in members.txt, so a member")
 	}
 }

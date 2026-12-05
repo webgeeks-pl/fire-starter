@@ -190,3 +190,20 @@ func TestSyncWithoutTeamSkillsOnlyWarns(t *testing.T) {
 		t.Fatalf("no access to team-skills shouldn't fail an install: %v", err)
 	}
 }
+
+func TestSyncedTellsWhenGeekJSONMovedOn(t *testing.T) {
+	p, _ := fixture(t, "react")
+	if ok, _ := Synced(p); ok {
+		t.Error("nothing is synced before the first sync")
+	}
+	if err := Sync(p); err != nil {
+		t.Fatal(err)
+	}
+	if ok, why := Synced(p); !ok {
+		t.Errorf("should be synced right after a sync: %s", why)
+	}
+	p.Config.Skills.Categories = []string{"react", "motion"}
+	if ok, _ := Synced(p); ok {
+		t.Error("a new category in geek.json should need a sync")
+	}
+}

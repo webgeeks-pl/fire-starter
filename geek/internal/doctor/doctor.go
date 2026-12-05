@@ -11,6 +11,8 @@ import (
 
 	"github.com/webgeeks-pl/fire-starter/geek/internal/project"
 	"github.com/webgeeks-pl/fire-starter/geek/internal/run"
+	"github.com/webgeeks-pl/fire-starter/geek/internal/secrets"
+	"github.com/webgeeks-pl/fire-starter/geek/internal/skills"
 	"github.com/webgeeks-pl/fire-starter/geek/internal/ui"
 	"github.com/webgeeks-pl/fire-starter/geek/internal/vault"
 )
@@ -59,10 +61,27 @@ func Run(p *project.Project) error {
 
 	key, err := vault.LoadKey()
 	add(err == nil && key != nil, "Secrets key on this machine", "./geek secrets setup")
+	if err == nil && key != nil {
+		switch member, known := secrets.IsMember(p, key); {
+		case !known:
+			warn("Couldn't tell if you're a member of team-secrets", "just secrets-sync  fetches it")
+		default:
+			add(member, "Member of team-secrets", "./geek secrets setup  prints the line to send a teammate")
+		}
+	}
 	for name, target := range p.Config.Secrets.Targets {
 		if target.Path != "" {
 			add(p.Exists(target.Path), "Secrets synced for "+name+" ("+target.Path+")", "just secrets-sync")
 		}
+	}
+
+	if p.Config.Skills != nil {
+		ok, why := skills.Synced(p)
+		name := "Agent skills synced"
+		if !ok {
+			name += " (" + why + ")"
+		}
+		add(ok, name, "just skills-sync")
 	}
 
 	if hasCompose {
@@ -70,11 +89,11 @@ func Run(p *project.Project) error {
 		switch {
 		case err != nil:
 		case strings.TrimSpace(out) == "":
-			warn("Database isn't running", "just db-up  (just dev starts it too)")
+			warn("Docker services aren't running", "just dev  starts them")
 		case strings.Contains(out, "unhealthy"):
-			add(false, "Database healthy", "just db-logs  to see why")
+			add(false, "Docker services healthy", "docker compose ps  shows which one isn't; docker compose logs <it>  says why")
 		default:
-			add(true, "Database running", "")
+			add(true, "Docker services running", "")
 		}
 	}
 

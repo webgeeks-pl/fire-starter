@@ -135,6 +135,28 @@ func (r *Repo) Members() ([]Member, error) {
 	return members, scanner.Err()
 }
 
+// IsMember says whether a key can read the team's secrets, going by the local copy of team-secrets without fetching
+// it. known is false when there's nothing to go by: no repository configured, or none fetched yet.
+func IsMember(p *project.Project, key *vault.Key) (member, known bool) {
+	repo, err := openRepo(p)
+	if err != nil {
+		return false, false
+	}
+	if _, err := os.Stat(filepath.Join(repo.Dir, ".git")); err != nil {
+		return false, false
+	}
+	members, err := repo.Members()
+	if err != nil || len(members) == 0 {
+		return false, false
+	}
+	for _, m := range members {
+		if m.Key == key.Public {
+			return true, true
+		}
+	}
+	return false, true
+}
+
 func recipients(members []Member) []string {
 	keys := make([]string, len(members))
 	for i, member := range members {

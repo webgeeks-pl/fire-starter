@@ -100,7 +100,7 @@ func Sync(p *project.Project) error {
 		return err
 	}
 	for _, target := range Targets {
-		if err := install(filepath.Join(p.Root, filepath.FromSlash(target)), found, config.Vars); err != nil {
+		if err := install(filepath.Join(p.Root, filepath.FromSlash(target)), found, config.Vars, stamp(config)); err != nil {
 			return err
 		}
 	}
@@ -150,7 +150,7 @@ const manifestHeader = "# Copied here by  geek skills sync  (see geek.json); not
 
 // install replaces what the last sync put in dir and leaves everything else, so a project's own skills survive.
 // The .gitignore it writes is also its record of what it put there.
-func install(dir string, found []skill, vars map[string]string) error {
+func install(dir string, found []skill, vars map[string]string, stamp string) error {
 	previous := installed(dir)
 	for _, s := range found {
 		dest := filepath.Join(dir, s.name)
@@ -176,11 +176,31 @@ func install(dir string, found []skill, vars map[string]string) error {
 	sort.Strings(names)
 	var manifest strings.Builder
 	manifest.WriteString(manifestHeader)
+	manifest.WriteString(stamp)
 	manifest.WriteString("/.gitignore\n")
 	for _, name := range names {
 		fmt.Fprintf(&manifest, "/%s/\n", name)
 	}
 	return os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(manifest.String()), 0o644)
+}
+
+// stamp records which commit and categories a sync installed, so geek doctor can tell when geek.json moved on.
+func stamp(config *project.Skills) string {
+	return fmt.Sprintf("# From %s: %s\n", config.Commit, strings.Join(config.Categories, ", "))
+}
+
+// Synced says whether the skills in the project are the ones geek.json asks for, and if not, why.
+func Synced(p *project.Project) (bool, string) {
+	for _, target := range Targets {
+		data, err := os.ReadFile(filepath.Join(p.Root, filepath.FromSlash(target), ".gitignore"))
+		if err != nil || !strings.HasPrefix(string(data), manifestHeader) {
+			return false, "not copied into " + target + " yet"
+		}
+		if !strings.Contains(string(data), stamp(p.Config.Skills)) {
+			return false, "geek.json changed since they were copied"
+		}
+	}
+	return true, ""
 }
 
 func installed(dir string) map[string]bool {
