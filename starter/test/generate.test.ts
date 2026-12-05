@@ -960,6 +960,7 @@ describe('agent skills', () => {
 
 	it('keeps the reports skills write out of git', () => {
 		expect(files.get('.gitignore')).toContain('.agents/audits/');
+		expect(files.get('.gitignore')).toContain('skills-lock.json');
 		expect(without.get('.gitignore')).not.toContain('.agents/');
 	});
 

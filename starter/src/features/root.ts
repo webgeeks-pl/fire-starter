@@ -37,7 +37,13 @@ export function root(ctx: Context): void {
 	]);
 	if (ctx.answers.skills) {
 		// The SEO skills save their audits there, raw pages included. What they're about to fix lives in the PR.
-		project.addLines('.gitignore', ['', '# Reports agent skills write', '.agents/audits/']);
+		// skills-lock.json is written by npx skills: a skill worth keeping goes into team-skills instead.
+		project.addLines('.gitignore', [
+			'',
+			'# Written by agent skills and npx skills',
+			'.agents/audits/',
+			'skills-lock.json',
+		]);
 	}
 
 	if (ctx.hasJs) {
