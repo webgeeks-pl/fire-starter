@@ -57,6 +57,10 @@ export function wordpress(ctx: Context): void {
 	project.addFile(`${paths.dir}/setup.php`, setupScript(ctx, app, paths));
 	project.addFile(`${paths.dir}/theme-save.php`, themeSaveScript(ctx, paths));
 	project.addFile(`${paths.plugin}/includes/design-for-admins.php`, designForAdmins(ctx, paths));
+	project.addFile(
+		`${paths.plugin}/includes/security-headers.php`,
+		wordpressSecurityHeaders(ctx, paths),
+	);
 	// Zips of plugins and themes that aren't on wordpress.org; their licences don't let us commit them, and they change.
 	project.addFile(`${paths.dir}/downloads/.gitignore`, '*\n!.gitignore\n');
 
@@ -178,10 +182,39 @@ function ${paths.prefix}_styles(): void {
 `;
 }
 
+function wordpressSecurityHeaders(ctx: Context, paths: WordpressPaths): string {
+	return `<?php
+/**
+ * Security headers on the pages visitors see. WordPress sends none of these itself.
+ *
+ * @package ${ctx.vars['projectPascal']}
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+add_action( 'send_headers', '${paths.prefix}_security_headers' );
+
+/**
+ * Only the ones no plugin can trip over. A policy listing what scripts may run would break plugins, which add
+ * inline scripts and outside services all the time.
+ */
+function ${paths.prefix}_security_headers(): void {
+	header( 'X-Content-Type-Options: nosniff' );
+	header( 'Referrer-Policy: strict-origin-when-cross-origin' );
+	header( 'X-Frame-Options: SAMEORIGIN' );
+	header( "Content-Security-Policy: object-src 'none'; base-uri 'self'; frame-ancestors 'self'" );
+	if ( is_ssl() ) {
+		header( 'Strict-Transport-Security: max-age=31536000' );
+	}
+}
+`;
+}
+
 function pluginMain(ctx: Context, app: WordpressApp, paths: WordpressPaths): string {
 	const example = ctx.answers.content === 'example';
 	const includes = [
 		`require_once __DIR__ . '/includes/design-for-admins.php';`,
+		`require_once __DIR__ . '/includes/security-headers.php';`,
 		...(example
 			? [
 					`require_once __DIR__ . '/includes/${app.options.shop ? 'delivery-note' : 'opening-hours'}.php';`,

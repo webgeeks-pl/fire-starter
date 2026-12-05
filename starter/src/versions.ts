@@ -129,7 +129,7 @@ export const deployTools = {
 
 // Where ./geek downloads its binary from. Public on purpose: every generated repository fetches it.
 export const geek = {
-	version: '0.6.2',
+	version: '0.6.3',
 	release: 'webgeeks-pl/fire-starter',
 } as const;
 

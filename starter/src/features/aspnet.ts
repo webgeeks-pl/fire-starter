@@ -484,7 +484,23 @@ function program(ctx: Context, app: AspnetApp, example: boolean): string {
 			? '	app.MapScalarApiReference();'
 			: `	app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "${toPascalCase(app.name)} v1"));`,
 	);
-	lines.push('}', '');
+	lines.push(
+		'}',
+		'',
+		'// The API only answers with JSON: nothing in it should be sniffed into a page, framed or run. Development leaves',
+		'// the policy out, for the API reference page above. See docs/deploy.md.',
+		'app.Use(async (context, next) => {',
+		'	var headers = context.Response.Headers;',
+		'	headers.XContentTypeOptions = "nosniff";',
+		'	headers.XFrameOptions = "DENY";',
+		'	headers["Referrer-Policy"] = "no-referrer";',
+		'	if (!app.Environment.IsDevelopment()) {',
+		"		headers.ContentSecurityPolicy = \"default-src 'none'; frame-ancestors 'none'\";",
+		'	}',
+		'	await next();',
+		'});',
+		'',
+	);
 
 	if (ctx.auth !== 'none') {
 		lines.push('app.UseAuthentication();', 'app.UseAuthorization();', '');

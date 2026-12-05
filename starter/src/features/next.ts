@@ -1,4 +1,5 @@
 import type { Context } from '../context.ts';
+import { securityHeaders } from './security-headers.ts';
 import { appDir, deploys, frontendHost, type NextApp } from '../model.ts';
 import { toPascalCase } from '../naming.ts';
 import { node } from '../versions.ts';
@@ -345,6 +346,18 @@ export default defineConfig({
 `;
 
 function nextConfig(apiUrl: string, standalone: boolean): string {
+	const headers = `
+	// Production only: next dev runs code a strict policy reports on every page. See docs/deploy.md.
+	async headers() {
+		return process.env['NODE_ENV'] === 'production'
+			? [{ source: '/:path*', headers: securityHeaders }]
+			: [];
+	},`;
+	const headerList = `
+const securityHeaders = [
+${securityHeaders.map(([key, value]) => `\t{ key: '${key}', value: "${value}" },`).join('\n')}
+];
+`;
 	// next dev would otherwise write its own AGENTS.md into this folder; the root AGENTS.md says the same.
 	const agentFiles = `	agentRules: false,
 	experimental: { agentUpgrade: false },${
@@ -357,9 +370,9 @@ function nextConfig(apiUrl: string, standalone: boolean): string {
 	}`;
 	if (!apiUrl) {
 		return `import type { NextConfig } from 'next';
-
+${headerList}
 const config: NextConfig = {
-${agentFiles}
+${agentFiles}${headers}
 };
 
 export default config;
@@ -369,9 +382,9 @@ export default config;
 
 // Deployments set API_URL; locally the API runs on its development port.
 const apiUrl = process.env['API_URL'] ?? '${apiUrl}';
-
+${headerList}
 const config: NextConfig = {
-${agentFiles}
+${agentFiles}${headers}
 	// Browser calls to /api reach the API through this site, so there's no CORS to configure.
 	async rewrites() {
 		return [{ source: '/api/:path*', destination: \`\${apiUrl}/api/:path*\` }];

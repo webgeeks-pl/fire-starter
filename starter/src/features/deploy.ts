@@ -1,4 +1,5 @@
 import type { Context } from '../context.ts';
+import { securityHeaders, securityHeadersDoc } from './security-headers.ts';
 import { appDir, type AspnetApp, type FrontendApp, deploys, frontendHost } from '../model.ts';
 import { node, images, deployTools } from '../versions.ts';
 import { actions, setupSteps } from './ci.ts';
@@ -231,6 +232,10 @@ function caddyfile(app: FrontendApp): string {
 	encode zstd gzip
 	# Browsers check for a newer version each time (cheap: unchanged files answer 304), so a deploy shows up at once.
 	header Cache-Control no-cache
+	# See docs/deploy.md, Security headers.
+	header {
+${securityHeaders.map(([key, value]) => `\t\t${key} "${value}"`).join('\n')}
+	}
 ${
 	spa
 		? `	# Paths the app routes itself, like /products/new, get the app.
@@ -868,6 +873,9 @@ function vercelJob(ctx: Context, app: FrontendApp): string {
 		`"framework": "${{ angular: 'angular', react: 'vite', next: 'nextjs', astro: 'astro' }[app.framework]}"`,
 		!isNext(app) && `"outputDirectory": "${buildOutput(app).slice(appDir(app).length + 1)}"`,
 		rewrites.length > 0 && `"rewrites": [${rewrites.join(', ')}]`,
+		// Next.js sets its own, in next.config.ts.
+		!isNext(app) &&
+			`"headers": [{ "source": "/(.*)", "headers": [${securityHeaders.map(([key, value]) => `{ "key": "${key}", "value": "${value}" }`).join(', ')}] }]`,
 	].filter(Boolean);
 	return `
   ${app.name}:
@@ -973,6 +981,13 @@ ${checkSettings([
 ${setupSteps(ctx, '      ', true)}
 ${settingsStep(app)}
       - run: ${ctx.pm.run(app, 'build')}
+      - name: Security headers
+        # Cloudflare sends them with the built files (docs/deploy.md, Security headers).
+        run: |
+          cat > ${buildOutput(app)}/_headers <<'EOF'
+          /*
+${securityHeaders.map(([key, value]) => `            ${key}: ${value}`).join('\n')}
+          EOF
       - run: ${ctx.pm.dlx(`wrangler@${deployTools.wrangler} deploy --config ${appDir(app)}/wrangler.jsonc --name "${ctx.answers.name}-${app.name}-$ENVIRONMENT"${proxiesApi ? ' --var "API_URL:$API_URL"' : ''}`)}
 `;
 }
@@ -1232,7 +1247,7 @@ Merging into \`${staging}\` or \`${production}\` deploys it, usually with \`just
 | App | Runs on |
 |---|---|
 ${where.join('\n')}
-${usesServer(ctx) ? serverDocs(ctx, staging, production) : ''}${platformDocs(ctx)}${environmentSettings(ctx, staging)}
+${usesServer(ctx) ? serverDocs(ctx, staging, production) : ''}${platformDocs(ctx)}${environmentSettings(ctx, staging)}${frontends(ctx).length > 0 ? `\n${securityHeadersDoc(Boolean(api))}` : ''}
 ## Day to day
 
 | You want to | Do |

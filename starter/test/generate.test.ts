@@ -972,8 +972,9 @@ describe('agent skills', () => {
 		const justfile = files.get('justfile')!;
 		expect(justfile).toContain('./geek secrets members "$@"');
 		expect(justfile).toMatch(/\[unix\]\n\[positional-arguments\]\n\[group\("secrets"\)\]/);
-		// Windows keeps pasting them in: see renderRecipe.
-		expect(justfile).toContain('./geek secrets members {{ args }}');
+		// On Windows, as a PowerShell script's @args.
+		expect(justfile).toContain('./geek secrets members @args');
+		expect(justfile).not.toContain('{{ args }}');
 	});
 
 	it('installs them with the project and offers updates', () => {
@@ -1097,5 +1098,37 @@ describe('wordpress', () => {
 		expect(shop.get('docs/wordpress.md')).toContain('Przelewy24');
 		expect(shop.get('docs/deploy.md')).toContain('ssh-keyscan');
 		expect(shop.has('docs/testing.md')).toBe(false);
+	});
+});
+
+describe('security headers', () => {
+	const policy = "object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
+
+	it('are set wherever a site is served', () => {
+		const server = generate(variants['full example']!).render();
+		expect(server.get('apps/web/Caddyfile')).toContain(`Content-Security-Policy "${policy}"`);
+		expect(server.get('apps/api/src/DemoShop.Api/Program.cs')).toContain(
+			'headers.XContentTypeOptions = "nosniff";',
+		);
+		const next = generate(variants['next on the server with an API']!).render();
+		expect(next.get('apps/shop/next.config.ts')).toContain(policy);
+		const cloudflare = generate(variants['web on cloudflare']!).render();
+		expect(cloudflare.get('.github/workflows/deploy.yml')).toContain(
+			`Content-Security-Policy: ${policy}`,
+		);
+		const vercel = generate(variants['web on vercel']!).render();
+		expect(vercel.get('.github/workflows/deploy.yml')).toContain(
+			'"key": "Content-Security-Policy-Report-Only"',
+		);
+	});
+
+	it('are sent by the WordPress plugin, without a policy that would break plugins', () => {
+		const files = generate(variants['wordpress site, clean']!).render();
+		const headers = files.get('apps/site/plugin/includes/security-headers.php')!;
+		expect(headers).toContain(`Content-Security-Policy: ${policy}`);
+		expect(headers).not.toContain('Report-Only');
+		expect([...files.values()].join('')).toContain(
+			"require_once __DIR__ . '/includes/security-headers.php';",
+		);
 	});
 });
