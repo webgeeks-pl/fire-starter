@@ -14,6 +14,7 @@ import {
 } from './config.ts';
 import { execute, run, StepFailed } from './execute.ts';
 import {
+	ask,
 	askCollaborators,
 	askSecretsRepo,
 	Cancelled,
@@ -207,6 +208,7 @@ async function preflight(interactive: boolean): Promise<void> {
 			`git is required. Install it from ${websites.git} and run the starter again.`,
 		);
 	}
+	await checkGitIdentity(interactive);
 	let just = await versionOf('just');
 	if (
 		!just &&
@@ -224,6 +226,41 @@ async function preflight(interactive: boolean): Promise<void> {
 			`just ${just.join('.')} is too old: projects need ${minimumJust.join('.')} or newer. Update it (${websites.just}).`,
 		);
 	}
+}
+
+/** Every project starts with a commit, which git refuses to make before it knows who's making it. */
+async function checkGitIdentity(interactive: boolean): Promise<void> {
+	const name = (await run('git', ['config', 'user.name'])).output.trim();
+	const email = (await run('git', ['config', 'user.email'])).output.trim();
+	if (name && email) {
+		return;
+	}
+	if (!interactive) {
+		throw new Error(
+			'git doesn\'t know who you are yet. Run  git config --global user.name "Your Name"  and  git config --global user.email you@example.com, then the starter again.',
+		);
+	}
+	p.log.info(
+		"git doesn't know who you are yet; your commits are signed with this, on every project.",
+	);
+	const newName =
+		name ||
+		(await ask(
+			p.text({
+				message: 'Your name, for git',
+				validate: (value) => (value?.trim() ? undefined : 'Your name'),
+			}),
+		));
+	const newEmail =
+		email ||
+		(await ask(
+			p.text({
+				message: "Your email, for git (GitHub's no-reply address keeps your own private)",
+				validate: (value) => (value?.includes('@') ? undefined : 'An email address'),
+			}),
+		));
+	await run('git', ['config', '--global', 'user.name', newName.trim()]);
+	await run('git', ['config', '--global', 'user.email', newEmail.trim()]);
 }
 
 const minimumJust = [1, 44];
