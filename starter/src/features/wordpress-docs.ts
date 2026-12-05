@@ -77,8 +77,9 @@ done). It adds what's missing and changes nothing else.
 
 - **From wordpress.org**: add its slug (the last part of its wordpress.org address) to \`plugins\` in \`site.json\`,
   then \`just wp-setup\`. On staging and production, install it in wp-admin.
-- **Paid, or from its maker's site**: add it to \`manual\` with its folder name and where to download it. Put the zip
-  in \`${paths.dir}/manual-plugins/\` (git ignores it) and run \`just wp-setup\`.
+- **Paid, or from its maker's site**: add it to \`manual\` with its folder name and its download page (\`from\`).
+  If the maker has a link that always gives the latest zip, put it in \`download\` and \`just wp-setup\` installs
+  from it. Otherwise put the zip in \`${paths.dir}/manual-plugins/\` (git ignores it) and run \`just wp-setup\`.
 
 Prefer a free plugin from wordpress.org: it updates from wp-admin, and the client doesn't pay for it every year.
 

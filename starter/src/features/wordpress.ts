@@ -631,6 +631,12 @@ foreach ( (array) glob( __DIR__ . '/manual-plugins/*.zip' ) as $zip ) {
 	}
 }
 foreach ( $site['manual'] as $plugin ) {
+	if ( ${paths.prefix}_wp( 'plugin is-installed ' . $plugin['folder'], false ) ) {
+		continue;
+	}
+	if ( ! empty( $plugin['download'] ) ) {
+		${paths.prefix}_wp( 'plugin install ' . escapeshellarg( $plugin['download'] ) . ' --activate', false );
+	}
 	if ( ! ${paths.prefix}_wp( 'plugin is-installed ' . $plugin['folder'], false ) ) {
 		WP_CLI::warning( "{$plugin['name']} isn't installed: download its zip from {$plugin['from']} into ${paths.dir}/manual-plugins/ and run just wp-setup again." );
 	}

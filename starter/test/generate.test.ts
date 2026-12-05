@@ -975,7 +975,7 @@ describe('wordpress', () => {
 		expect(siteJson.plugins[0]).toBe('woocommerce');
 		expect(siteJson.plugins).toContain('furgonetka');
 		expect(siteJson.manual.map((plugin: { folder: string }) => plugin.folder)).toEqual([
-			'przelewy24',
+			'woo-przelewy24',
 		]);
 		expect(shop.get('apps/site/theme/style.css')).toContain('Template: twentytwentyfive');
 		expect(shop.get('apps/site/plugin/demo-shop.php')).toContain(

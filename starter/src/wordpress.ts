@@ -7,8 +7,10 @@ export type WordpressPlugin =
 			/** The folder it unpacks to, which is how WP-CLI knows whether it's installed. */
 			folder: string;
 			name: string;
-			/** Where to download its zip by hand: neither of these has a stable download link. */
+			/** Its maker's download page. */
 			from: string;
+			/** A link that always gives its latest zip, which setup installs from; without one it's downloaded by hand. */
+			download?: string;
 	  };
 
 export type WordpressFeatureInfo = {
@@ -27,9 +29,10 @@ export const wordpressFeatures: Record<WordpressFeature, WordpressFeatureInfo> =
 		shop: true,
 		plugins: [
 			{
-				folder: 'przelewy24',
+				folder: 'woo-przelewy24',
 				name: 'Przelewy24',
 				from: 'https://www.przelewy24.pl/do-pobrania/woocommerce',
+				download: 'https://www.przelewy24.pl/do-pobrania/woocommerce-pobierz',
 			},
 		],
 	},
