@@ -28,6 +28,8 @@ type DevStep struct {
 	Cwd         string `json:"cwd,omitempty"`
 	Ready       string `json:"ready,omitempty"`
 	KeepRunning bool   `json:"keepRunning,omitempty"`
+	// Run when geek dev ends, for a step that starts things in the background: Ctrl+C stops those too.
+	Stop string `json:"stop,omitempty"`
 }
 
 // Skills names the agent skills the project uses. Their files aren't committed: geek copies them from team-skills.

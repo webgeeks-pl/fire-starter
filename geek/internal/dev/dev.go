@@ -42,6 +42,14 @@ func Run(p *project.Project) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
+	// Deferred first, so it runs last: the site's logs end before its containers are stopped.
+	var stops []func()
+	defer func() {
+		for i := len(stops) - 1; i >= 0; i-- {
+			stops[i]()
+		}
+	}()
+
 	var started []*running
 	var output sync.Mutex
 	stopAll := func() {
@@ -61,9 +69,20 @@ func Run(p *project.Project) error {
 
 	for index, step := range steps {
 		label := ui.Label(index, fmt.Sprintf("%-*s │ ", width, step.Name))
-		if step.KeepRunning {
-			// Runs to completion (e.g. docker compose up -d --wait) and is left running: restarting a database on
-			// every `just dev` is slow, and its data must survive Ctrl+C anyway.
+		if step.Stop != "" {
+			// Registered before starting, so a start that fails halfway is cleaned up too.
+			stops = append(stops, func() {
+				ui.Info("%s%s", label, ui.Dim("stopping"))
+				cmd := procs.Command(step.Stop)
+				cmd.Dir = p.Path(step.Cwd)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					printLines(label, string(out), &output)
+				}
+			})
+		}
+		if step.KeepRunning || step.Stop != "" {
+			// Runs to completion (e.g. docker compose up -d --wait). Without a stop command it's left running:
+			// restarting a database on every `just dev` is slow, and its data must survive Ctrl+C anyway.
 			ui.Info("%s%s", label, ui.Dim("starting"))
 			cmd := procs.Command(step.Run)
 			cmd.Dir = p.Path(step.Cwd)
@@ -72,7 +91,11 @@ func Run(p *project.Project) error {
 				printLines(label, string(out), &output)
 				return ui.Errorf("%s didn't start. Run  just doctor  to find out why.", step.Name)
 			}
-			ui.Info("%s%s", label, ui.Green("ready (keeps running after Ctrl+C)"))
+			if step.Stop != "" {
+				ui.Info("%s%s", label, ui.Green("ready"))
+			} else {
+				ui.Info("%s%s", label, ui.Green("ready (keeps running after Ctrl+C)"))
+			}
 			continue
 		}
 
