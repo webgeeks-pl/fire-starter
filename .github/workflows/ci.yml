@@ -99,7 +99,6 @@ jobs:
         run: |
           'console.log(JSON.stringify(process.argv.slice(2)))' | Set-Content apps/web/print-args.js
           node -e "const f = 'apps/web/package.json'; const p = JSON.parse(require('fs').readFileSync(f, 'utf8')); p.scripts.start = 'node print-args.js'; require('fs').writeFileSync(f, JSON.stringify(p, null, 2))"
-          Get-Command pnpm -All | Format-Table -AutoSize | Out-String | Write-Output
           $out = just web "O nas" --port 1 | Select-Object -Last 1
           Write-Output "just web printed: $out"
           if ($out -ne '["O nas","--port","1"]') { throw "Arguments changed on the way: $out" }
