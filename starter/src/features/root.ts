@@ -35,6 +35,10 @@ export function root(ctx: Context): void {
 		'.DS_Store',
 		'Thumbs.db',
 	]);
+	if (ctx.answers.skills) {
+		// The SEO skills save their audits there, raw pages included. What they're about to fix lives in the PR.
+		project.addLines('.gitignore', ['', '# Reports agent skills write', '.agents/audits/']);
+	}
 
 	if (ctx.hasJs) {
 		project.addLines('.gitignore', [

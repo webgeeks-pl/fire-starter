@@ -958,6 +958,23 @@ describe('agent skills', () => {
 		}
 	});
 
+	it('keeps the reports skills write out of git', () => {
+		expect(files.get('.gitignore')).toContain('.agents/audits/');
+		expect(without.get('.gitignore')).not.toContain('.agents/');
+	});
+
+	it('tells agents to leave the installed skills alone', () => {
+		expect(files.get('AGENTS.md')).toContain('Never install, save or update a skill yourself');
+	});
+
+	it('passes recipe arguments through whole', () => {
+		const justfile = files.get('justfile')!;
+		expect(justfile).toContain('./geek secrets members "$@"');
+		expect(justfile).toMatch(/\[unix\]\n\[positional-arguments\]\n\[group\("secrets"\)\]/);
+		// Windows keeps pasting them in: see renderRecipe.
+		expect(justfile).toContain('./geek secrets members {{ args }}');
+	});
+
 	it('installs them with the project and offers updates', () => {
 		const justfile = files.get('justfile')!;
 		expect(justfile).toMatch(/^install:\n(?: {4}.*\n)*? {4}\.\/geek skills sync$/m);

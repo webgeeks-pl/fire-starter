@@ -63,12 +63,21 @@ function title(group: string): string {
 }
 
 function renderRecipe(recipe: Recipe): string[] {
+	// {{ args }} pastes the arguments into the line, so a quoted "O nas" arrives as two. On Windows it stays: the
+	// alternative is a PowerShell script, and Windows PowerShell can drop the lone "--" that npm run needs.
+	if (!recipe.windowsLines && recipe.lines.some((line) => line.includes('{{ args }}'))) {
+		return renderRecipe({
+			...recipe,
+			lines: recipe.lines.map((line) => line.replaceAll('{{ args }}', '"$@"')),
+			windowsLines: recipe.lines,
+		});
+	}
 	if (recipe.windowsLines) {
 		const { windowsLines, windowsScript, ...rest } = recipe;
 		return [
 			'[unix]',
 			'[positional-arguments]',
-			...renderRecipe(rest),
+			...renderOne(rest),
 			'',
 			'[windows]',
 			// A script gets the arguments one by one, where a line only gets them pasted together. Windows refuses to
@@ -80,9 +89,13 @@ function renderRecipe(recipe: Recipe): string[] {
 						'[extension(".ps1")]',
 					]
 				: []),
-			...renderRecipe({ ...rest, lines: windowsLines }),
+			...renderOne({ ...rest, lines: windowsLines }),
 		];
 	}
+	return renderOne(recipe);
+}
+
+function renderOne(recipe: Recipe): string[] {
 	const lines = [`[group("${recipe.group}")]`, `[doc("${recipe.doc.replaceAll('"', '\\"')}")]`];
 	if (recipe.workingDirectory) {
 		lines.push(`[working-directory("${recipe.workingDirectory}")]`);

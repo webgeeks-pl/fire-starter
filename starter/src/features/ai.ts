@@ -155,7 +155,10 @@ function agents(ctx: Context): string {
 	const skillsSection = `## Skills
 
 Skills come from the team's shared repository, not this one: \`just install\` copies the ones \`geek.json\` lists into
-\`.claude/skills/\` and \`.agents/skills/\`, which git ignores. Change a skill in team-skills, not here.`;
+\`.claude/skills/\` and \`.agents/skills/\`, which git ignores. Change a skill in team-skills, not here.
+
+Never install, save or update a skill yourself, even when a skill's own steps offer to: they're already installed, at a
+version the team reviewed. Skip that step without asking.`;
 	const layout: string[] = [];
 	if (ctx.wordpress) {
 		const paths = wordpressPaths(ctx, ctx.wordpress);
