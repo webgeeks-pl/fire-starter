@@ -108,6 +108,8 @@ export function wordpress(ctx: Context): void {
 		lines: [
 			'docker compose up -d --wait',
 			'docker compose run --rm cli wp eval-file /site/setup.php --skip-wordpress',
+			// It needed the site running; just dev starts it for working on.
+			'docker compose stop',
 		],
 	});
 	project.addRecipe({
@@ -658,7 +660,7 @@ if ( ! ${paths.prefix}_wp( 'option get ${paths.prefix}_local_setup', false ) ) {
 `
 		: ''
 }
-WP_CLI::success( 'The site is ready at ${paths.url} (wp-admin: admin, and WP_ADMIN_PASSWORD from .env).' );
+WP_CLI::success( 'Set up. just dev runs it at ${paths.url} (wp-admin: admin, password: WP_ADMIN_PASSWORD in .env).' );
 `;
 }
 

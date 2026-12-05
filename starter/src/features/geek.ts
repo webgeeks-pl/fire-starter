@@ -45,7 +45,12 @@ export function geek(ctx: Context): void {
 	const dev: Record<string, unknown>[] = [];
 	if (ctx.wordpress) {
 		const paths = wordpressPaths(ctx, ctx.wordpress);
-		dev.push({ name: 'docker', run: 'docker compose up -d --wait', keepRunning: true });
+		// Stopped again when just dev ends: the site runs while someone works on it, not in the background.
+		dev.push({
+			name: 'docker',
+			run: 'docker compose up -d --wait',
+			stop: 'docker compose stop',
+		});
 		// WordPress's own output, where PHP warnings and errors show up while you work.
 		dev.push({
 			name: ctx.wordpress.name,

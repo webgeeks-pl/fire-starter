@@ -65,10 +65,12 @@ Features go in the plugin, looks in the theme: a new theme then doesn't lose fea
 
 ## Locally
 
-\`just dev\` starts the site at ${paths.url}, and shows PHP's warnings and errors as they happen. wp-admin is at
+\`just dev\` starts the site at ${paths.url}, and shows PHP's warnings and errors as they happen. Ctrl+C stops it,
+containers included; the content stays for next time. wp-admin is at
 ${paths.url}/wp-admin: user \`admin\`, and the password is \`WP_ADMIN_PASSWORD\` in \`.env\`.
 
-After pulling a change to \`site.json\`, run \`just wp-setup\`: it adds what's missing and changes nothing else.
+After pulling a change to \`site.json\`, run \`just wp-setup\` (with \`just dev\` stopped: it stops the site when it's
+done). It adds what's missing and changes nothing else.
 \`just wp-reset\` deletes the local site and starts over. Emails aren't sent from the local site.
 
 ## Adding a plugin
