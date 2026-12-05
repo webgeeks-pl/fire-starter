@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import * as p from '@clack/prompts';
 import pc from 'picocolors';
 import { readUserConfig, saveUserConfig, type UserConfig, configPath } from './config.ts';
-import { run } from './execute.ts';
+import { commandLine, run } from './execute.ts';
 import { ask } from './flow.ts';
 import { offerInstall } from './tools.ts';
 
@@ -218,21 +218,18 @@ async function logIn(owner: string, accounts: GhAccount[]): Promise<void> {
 		`Logging in to ${pc.cyan(owner)} with gh. In the browser, make sure you're signed in to GitHub as ${pc.cyan(owner)}, not another account.`,
 	);
 	await new Promise<void>((resolve) => {
-		const child = spawn(
-			'gh',
-			[
-				'auth',
-				'login',
-				'--hostname',
-				'github.com',
-				'--git-protocol',
-				'https',
-				'--web',
-				'--scopes',
-				'repo,workflow',
-			],
-			{ stdio: 'inherit', shell: process.platform === 'win32' },
-		);
+		const [file, args, { shell }] = commandLine('gh', [
+			'auth',
+			'login',
+			'--hostname',
+			'github.com',
+			'--git-protocol',
+			'https',
+			'--web',
+			'--scopes',
+			'repo,workflow',
+		]);
+		const child = spawn(file, args, { stdio: 'inherit', shell });
 		child.on('close', () => resolve());
 		child.on('error', () => resolve());
 	});

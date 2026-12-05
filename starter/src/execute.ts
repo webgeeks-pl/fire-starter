@@ -14,18 +14,41 @@ export type Reporter = {
 
 export type RunResult = { code: number; output: string };
 
+/**
+ * Windows can only find pnpm.cmd, dotnet.exe and friends through cmd.exe, which gets one line: each argument is
+ * quoted for the program, and cmd's own special characters are escaped, or "O nas" arrives as two arguments.
+ * Elsewhere the arguments go to the program as they are.
+ */
+export function commandLine(
+	command: string,
+	args: string[],
+	platform: NodeJS.Platform = process.platform,
+): [string, string[], { shell: boolean }] {
+	if (platform !== 'win32') {
+		return [command, args, { shell: false }];
+	}
+	const program = /\s/.test(command) ? `"${command}"` : command;
+	return [[program, ...args.map(quoteForCmd)].join(' '), [], { shell: true }];
+}
+
+export function quoteForCmd(arg: string): string {
+	// The rules Windows programs split their command line by: backslashes only escape before a quote.
+	const quoted = `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`;
+	return quoted.replace(/[()%!^"<>&|]/g, '^$&');
+}
+
 export async function run(
 	command: string,
 	args: string[],
 	options: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
 ): Promise<RunResult> {
 	return new Promise((resolve) => {
-		const child = spawn(command, args, {
+		const [file, fileArgs, { shell }] = commandLine(command, args);
+		const child = spawn(file, fileArgs, {
 			cwd: options.cwd,
 			// Corepack would otherwise stop to ask before downloading the pinned pnpm or Yarn.
 			env: { ...process.env, COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', ...options.env },
-			// Windows can only find pnpm.cmd, dotnet.exe and friends through the shell.
-			shell: process.platform === 'win32',
+			shell,
 			stdio: ['ignore', 'pipe', 'pipe'],
 		});
 		let output = '';

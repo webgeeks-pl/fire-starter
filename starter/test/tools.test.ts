@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { commandLine, quoteForCmd } from '../src/execute.ts';
 import { atLeast, installSteps, nodeUpgradeHint } from '../src/tools.ts';
 
 const has = (...commands: string[]) => new Set(commands);
@@ -56,5 +57,28 @@ describe('versions', () => {
 		expect(nodeUpgradeHint({ NVM_DIR: '/x' }, 'linux')).toContain('nvm install 24');
 		expect(nodeUpgradeHint({ VOLTA_HOME: '/x' }, 'darwin')).toContain('volta');
 		expect(nodeUpgradeHint({}, 'darwin')).toContain('brew upgrade node');
+	});
+});
+
+describe('commands on Windows', () => {
+	it('quote each argument for the program and for cmd.exe', () => {
+		expect(commandLine('git', ['commit', '-m', 'chore: start demo'], 'win32')).toEqual([
+			'git ^"commit^" ^"-m^" ^"chore: start demo^"',
+			[],
+			{ shell: true },
+		]);
+		expect(quoteForCmd('a "b" & c')).toBe('^"a \\^"b\\^" ^& c^"');
+		expect(quoteForCmd('C:\\dir\\')).toBe('^"C:\\dir\\\\^"');
+		expect(commandLine('C:\\Users\\Jan Kowalski\\demo\\geek.cmd', ['doctor'], 'win32')[0]).toBe(
+			'"C:\\Users\\Jan Kowalski\\demo\\geek.cmd" ^"doctor^"',
+		);
+	});
+
+	it('pass arguments as they are elsewhere', () => {
+		expect(commandLine('git', ['commit', '-m', 'a b'], 'linux')).toEqual([
+			'git',
+			['commit', '-m', 'a b'],
+			{ shell: false },
+		]);
 	});
 });

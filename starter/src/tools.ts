@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import * as p from '@clack/prompts';
 import pc from 'picocolors';
-import { run } from './execute.ts';
+import { commandLine, run } from './execute.ts';
 import { ask } from './flow.ts';
 
 export type Tool = 'gh' | 'git' | 'just' | 'docker' | 'dotnet';
@@ -174,10 +174,8 @@ async function refreshWindowsPath(): Promise<void> {
 /** For commands that talk to the person: sudo's password, the package manager's progress. */
 function runInTerminal(command: string, args: string[]): Promise<number> {
 	return new Promise((resolve) => {
-		const child = spawn(command, args, {
-			stdio: 'inherit',
-			shell: process.platform === 'win32',
-		});
+		const [file, fileArgs, { shell }] = commandLine(command, args);
+		const child = spawn(file, fileArgs, { stdio: 'inherit', shell });
 		child.on('close', (code) => resolve(code ?? 1));
 		child.on('error', () => resolve(127));
 	});
