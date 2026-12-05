@@ -69,9 +69,12 @@ right to create private ones. The first time, it asks which account that is: one
 answer there. When the saved account isn't logged in, it offers the login, another account just this once, or no
 repository.
 
-Without `gh`, it offers to install it with the computer's own package manager: Homebrew on macOS, winget on Windows,
-and dnf, apt or pacman on Linux, which ask for your password. Otherwise, or if you'd rather not, the project is
-created without a GitHub repository.
+It checks the other tools too, and offers to install a missing one with the computer's own package manager: Homebrew
+on macOS, winget on Windows, and dnf, apt or pacman on Linux, which ask for your password. git and just before the
+first question; after the questions, only what the chosen apps need: Node 24.15 or newer for JavaScript apps (it says
+how to update it, since Node runs the starter itself), the .NET SDK for an API, and Docker when the project runs
+anything in it. Without `gh`, the project is created without a GitHub repository; without Docker, it's created, and
+Docker is needed before `just setup`.
 
 The starter asks for collaborators once and saves them there. The account `gh` is logged in with is always added.
 Collaborators get an email invitation, except accounts also logged in to `gh` on your machine (`gh auth login`

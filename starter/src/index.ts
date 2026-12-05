@@ -25,6 +25,7 @@ import {
 } from './flow.ts';
 import { generate } from './generate.ts';
 import { settleGitHubOwner } from './github.ts';
+import { atLeast, has, nodeUpgradeHint, offerInstall, versionOf, websites } from './tools.ts';
 import {
 	appDir,
 	type Answers,
@@ -40,7 +41,7 @@ import {
 } from './model.ts';
 import { wordpressFeatures } from './wordpress.ts';
 import { packageManager } from './package-manager.ts';
-import { teamSkills } from './versions.ts';
+import { dotnet as dotnetVersions, teamSkills } from './versions.ts';
 import { validateProjectName } from './naming.ts';
 
 const help = `Usage: pnpm create @webgeeks-pl/starter [name] [options]
@@ -71,7 +72,7 @@ async function main(): Promise<void> {
 	const interactive = !values.yes && !values.config;
 
 	p.intro(pc.bgYellow(pc.black(' webgeeks starter ')));
-	await preflight();
+	await preflight(interactive);
 
 	let config = readUserConfig();
 	if (values.preset) {
@@ -120,9 +121,12 @@ async function main(): Promise<void> {
 		p.note(summary(answers), 'Creating');
 	}
 
-	await checkPackageManager(answers);
+	await checkTools(answers, interactive);
 	const target = resolve(answers.name);
 	const project = generate(answers);
+	if (project.render().has('compose.yaml')) {
+		await checkDocker(interactive);
+	}
 
 	if (values['dry-run']) {
 		const files = [...project.render().keys()];
@@ -188,28 +192,87 @@ async function main(): Promise<void> {
 	p.outro(`${answers.name} is ready.`);
 }
 
-async function preflight(): Promise<void> {
+async function preflight(interactive: boolean): Promise<void> {
 	const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
 	if (major < 22 || (major === 22 && minor < 18)) {
 		throw new Error(
 			`Node ${process.versions.node} is too old; the starter needs 22.18 or newer.`,
 		);
 	}
-	const tools = [
-		{ name: 'git', args: ['--version'], need: 'required' },
-		{ name: 'dotnet', args: ['--version'], need: 'for C# apps' },
-		{ name: 'docker', args: ['--version'], need: 'for databases and API tests' },
-		{ name: 'just', args: ['--version'], need: 'to run the project afterwards' },
-	];
-	const results = await Promise.all(tools.map((tool) => run(tool.name, tool.args)));
-	const missing = tools.filter((_, index) => results[index]!.code !== 0);
-	if (missing.some((tool) => tool.name === 'git')) {
+	if (
+		!(await has('git')) &&
+		!(interactive && (await offerInstall('git', 'every project is a git repository')))
+	) {
 		throw new Error(
-			'git is required. Install it from https://git-scm.com and run the starter again.',
+			`git is required. Install it from ${websites.git} and run the starter again.`,
 		);
 	}
-	for (const tool of missing) {
-		p.log.warn(`${tool.name} wasn't found: needed ${tool.need}.`);
+	let just = await versionOf('just');
+	if (
+		!just &&
+		interactive &&
+		(await offerInstall('just', 'every project runs its commands through it'))
+	) {
+		just = await versionOf('just');
+	}
+	if (!just) {
+		p.log.warn(
+			`just wasn't found: the project runs its commands through it. Install it from ${websites.just}.`,
+		);
+	} else if (!atLeast(just, minimumJust)) {
+		p.log.warn(
+			`just ${just.join('.')} is too old: projects need ${minimumJust.join('.')} or newer. Update it (${websites.just}).`,
+		);
+	}
+}
+
+const minimumJust = [1, 44];
+const minimumNode = [24, 15];
+
+/** After the questions, the tools only some projects need: checked before anything is written. */
+async function checkTools(answers: Answers, interactive: boolean): Promise<void> {
+	const node = process.versions.node.split('.').map(Number);
+	if (usesJs(answers.apps) && !atLeast(node, minimumNode)) {
+		throw new Error(
+			`This project needs Node ${minimumNode.join('.')} or newer, and this is ${process.versions.node}. Update it (${nodeUpgradeHint(process.env, process.platform)}), then run the starter again.`,
+		);
+	}
+	await checkPackageManager(answers);
+	if (answers.apps.some((app) => app.kind === 'backend')) {
+		let dotnet = await versionOf('dotnet');
+		if (
+			!dotnet &&
+			interactive &&
+			(await offerInstall('dotnet', 'the API is built with the .NET SDK'))
+		) {
+			dotnet = await versionOf('dotnet');
+		}
+		const sdk = dotnetVersions.sdk.split('.').map(Number).slice(0, 1);
+		if (!dotnet || !atLeast(dotnet, sdk)) {
+			throw new Error(
+				`The API needs the .NET ${sdk[0]} SDK${dotnet ? `, and this is ${dotnet.join('.')}` : ''}. Install it from ${websites.dotnet} and run the starter again.`,
+			);
+		}
+	}
+}
+
+/** Docker isn't needed to create the project, only to run it, so it's a warning. */
+async function checkDocker(interactive: boolean): Promise<void> {
+	if (!(await has('docker'))) {
+		if (!(
+			interactive &&
+			(await offerInstall('docker', 'the project runs its database or site in it'))
+		)) {
+			p.log.warn(
+				`Docker wasn't found: the project runs in it. Install it from ${websites.docker} before just setup.`,
+			);
+			return;
+		}
+	}
+	if ((await run('docker', ['info'])).code !== 0) {
+		p.log.warn(
+			`Docker is installed but not running. Start it (Docker Desktop, or ${pc.cyan('sudo systemctl start docker')} on Linux) before just setup.`,
+		);
 	}
 }
 
