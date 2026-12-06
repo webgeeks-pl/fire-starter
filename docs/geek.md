@@ -81,13 +81,32 @@ Without access to team-skills, sync warns and carries on: nobody is blocked from
 update` moves `geek.json` to team-skills' latest commit, shows what changed, and syncs; commit `geek.json` so the
 team gets the same skills.
 
+### Adding a third-party skill
+
+```sh
+just skills-add greensock/gsap-skills --category motion
+just skills-add MengTo/Skills/agent-skills/web-design --skill cinematic-scroll-storytelling --category motion
+just skills-add https://github.com/getsentry/skills/tree/main/skills/gha-security-review --category security
+```
+
+It takes what `npx skills add` takes, a GitHub page's address, or any git URL. It doesn't copy the skill anywhere:
+it pins the repository's current commit (or `--ref`) in team-skills' `catalog.json`, pushes that, and moves this
+project to the new commit. Before pinning it prints every chosen skill's `SKILL.md` and files, marking scripts, and
+asks: a skill is instructions an agent follows, and a pin says someone read them. `--yes` skips the question, for
+when you read them another way.
+
+Several skills in the repository? It asks which, or takes `--skill name` (repeatable). Choosing every skill in a
+folder pins the folder, as the catalog does for `skills`. A new category needs `--label`, the text the starter shows.
+It refuses a skill whose name another category already has, since any two categories can meet in a project, and one
+the catalog already pins: moving a pin is a hand edit, after reading what changed.
+
 ## Code tour
 
 | Package                                        |                                                                                |
 | ---------------------------------------------- | ------------------------------------------------------------------------------ |
 | `internal/vault`                               | age keys, sops encryption and decryption                                       |
 | `internal/secrets`                             | the team-secrets clone, members, `setup`/`sync`/`edit`/`push`/`members`/`init` |
-| `internal/skills`                              | the team-skills clone, third-party checkouts, `sync`/`update`/`list`           |
+| `internal/skills`                              | the team-skills clone, third-party checkouts, `sync`/`update`/`list`/`add`     |
 | `internal/dev`                                 | `geek dev` and `geek wait`                                                     |
 | `internal/procs`                               | starting and stopping process trees, per OS                                    |
 | `internal/hook`                                | the Claude Code hooks                                                          |

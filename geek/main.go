@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/webgeeks-pl/fire-starter/geek/internal/check"
@@ -40,6 +41,8 @@ const usage = `geek: a project's everyday tooling. Usually run through just; see
   geek skills sync                  copy the project's agent skills from team-skills (geek.json lists them)
   geek skills update                move to team-skills' latest commit, then sync
   geek skills list                  show the categories, marking the ones in use
+  geek skills add <owner/repo[/path]> [--skill name] [--category id] [--label text] [--ref commit] [--yes]
+                                    pin a third-party repository's skills in team-skills and push it
 
   geek git merge <branch> | pr | promote <branch>
   geek check migration-name <Name>
@@ -110,8 +113,10 @@ func run(args []string) error {
 			return skills.Update(p)
 		case len(rest) == 1 && rest[0] == "list":
 			return skills.List(p)
+		case len(rest) > 0 && rest[0] == "add":
+			return skillsAdd(p, rest[1:])
 		}
-		return ui.Errorf("Usage: geek skills sync | update | list")
+		return ui.Errorf("Usage: geek skills sync | update | list | add <owner/repo>")
 	case "git":
 		return gitCommand(p, rest)
 	case "claude-hook":
@@ -176,6 +181,36 @@ func gitCommand(p *project.Project, args []string) error {
 }
 
 // parseWithArg accepts the one positional argument before or after the flags, as people type both.
+func skillsAdd(p *project.Project, args []string) error {
+	flags := flag.NewFlagSet("skills add", flag.ContinueOnError)
+	var options skills.AddOptions
+	var names listFlag
+	flags.Var(&names, "skill", "a skill to add, by name; repeat or separate with commas (default: ask, or all)")
+	flags.StringVar(&options.Category, "category", "", "the catalog category to add to")
+	flags.StringVar(&options.Label, "label", "", "what the starter calls a new category")
+	flags.StringVar(&options.Ref, "ref", "", "branch, tag or full commit to pin (default: the latest)")
+	flags.BoolVar(&options.Yes, "yes", false, "pin without asking, after reading the skills")
+	source, err := parseWithArg(flags, args, "geek skills add <owner/repo[/path]> [--skill name] [--category id] [--label text] [--ref commit] [--yes]")
+	if err != nil {
+		return err
+	}
+	options.Source = source
+	options.Skills = names
+	return skills.Add(p, options)
+}
+
+type listFlag []string
+
+func (l *listFlag) String() string { return strings.Join(*l, ",") }
+func (l *listFlag) Set(value string) error {
+	for _, part := range strings.Split(value, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			*l = append(*l, part)
+		}
+	}
+	return nil
+}
+
 func parseWithArg(flags *flag.FlagSet, args []string, usage string) (string, error) {
 	var positional []string
 	for len(args) > 0 {

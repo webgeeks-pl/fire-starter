@@ -87,6 +87,13 @@ export function ai(ctx: Context): void {
 			doc: 'Show the skill categories, marking the ones this project uses',
 			lines: ['./geek skills list'],
 		});
+		project.addRecipe({
+			group: 'skills',
+			name: 'skills-add',
+			doc: "Pin a third-party repository's skills in team-skills and use them here: just skills-add owner/repo",
+			params: '*args',
+			lines: ['./geek skills add {{ args }}'],
+		});
 	}
 	project.addFile('AGENTS.md', agents(ctx));
 	// Claude Code reads CLAUDE.md, Gemini CLI GEMINI.md, most other tools AGENTS.md; this keeps one source for all.

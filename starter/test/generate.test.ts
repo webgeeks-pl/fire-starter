@@ -985,6 +985,7 @@ describe('agent skills', () => {
 		const justfile = files.get('justfile')!;
 		expect(justfile).toMatch(/^install:\n(?: {4}.*\n)*? {4}\.\/geek skills sync$/m);
 		expect(justfile).toContain('skills-update:');
+		expect(justfile).toContain('./geek skills add "$@"');
 		expect(without.get('justfile')).not.toContain('geek skills');
 	});
 
