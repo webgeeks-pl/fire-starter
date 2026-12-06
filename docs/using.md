@@ -91,6 +91,6 @@ With AI tooling, the starter asks which categories of skills the project uses, f
 design, motion or 3D. The ones matching your apps are ticked. In a `--config` file,
 `"skills": {"categories": ["motion"]}` picks them; without it you get the ticked ones.
 
-The project commits only the choice, in `geek.json`, never the skills: see [geek](geek.md#skills). To use your own
-skills repository instead, set `"skills": {"repoUrl": "<git url>"}` in your settings; an empty `repoUrl` turns
-skills off.
+It's fetched over SSH, so it needs a GitHub SSH key, even though the repository is public. The project commits only
+the choice, in `geek.json`, never the skills: see [geek](geek.md#skills). To use your own skills repository instead,
+set `"skills": {"repoUrl": "<git url>"}` in your settings; an empty `repoUrl` turns skills off.
