@@ -22,14 +22,11 @@ function from answers to files.
 
 ## Versions
 
-Every package version the generated projects use is in `src/versions.ts`, in one place, so a release always
-generates a combination that was tested together.
+Every package version the generated projects use is in `src/versions.ts`, so moving one is a single edit and a
+release says exactly which versions it generates.
 
 ## Testing
 
 ```sh
 pnpm --filter @webgeeks-pl/create-starter test       # unit tests, seconds
 ```
-
-Before a release, generate the main variants into a temporary folder and run `just check` and `just test-e2e`
-in each. The unit tests catch broken templates; only a real build catches a broken combination of versions.

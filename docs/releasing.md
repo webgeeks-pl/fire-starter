@@ -3,9 +3,8 @@
 ## The starter
 
 1. Bump `version` in `starter/package.json`.
-2. Generate and check the main variants (see [How it works](how-it-works.md#testing)).
-3. Commit and push the bump, then tag and push: `git tag starter-v0.2.0 && git push origin starter-v0.2.0`.
-4. Approve it: when the workflow finishes, the version waits on npmjs.com under the package's staged versions.
+2. Commit and push the bump, then tag and push: `git tag starter-v0.2.0 && git push origin starter-v0.2.0`.
+3. Approve it: when the workflow finishes, the version waits on npmjs.com under the package's staged versions.
    Approve it with `npm stage list` and `npm stage approve <id>` (the id is also at the end of the workflow's log),
    confirming with your passkey. `npm stage` needs npm 11.21 or newer; with an older one, run it as
    `npx -y npm@11.21.3 stage …`.
