@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"golang.org/x/term"
 )
 
 var color = os.Getenv("NO_COLOR") == "" && isTerminal(os.Stdout)
 
+// isTerminal asks the OS, since a character device isn't always a terminal: /dev/null and NUL are ones too, and
+// a script giving geek no input would otherwise be asked questions.
 func isTerminal(f *os.File) bool {
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	return term.IsTerminal(int(f.Fd()))
 }
 
 func paint(code, text string) string {
