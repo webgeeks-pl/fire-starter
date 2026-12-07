@@ -121,12 +121,13 @@ const aspnetDefaults: AspnetApp['options'] = { apiStyle: 'controllers', apiUi: '
 
 export function describeApp(app: App): string {
 	if (app.framework === 'wordpress') {
-		const { shop, features, react } = app.options;
+		const { shop, features, react, parentTheme } = app.options;
 		const chosen = wordpressFeaturesFor(app.options)
 			.filter((feature) => features.includes(feature))
 			.map((feature) => wordpressFeatures[feature].label.toLowerCase());
 		return [
 			shop ? 'WordPress · WooCommerce' : 'WordPress',
+			`theme ${parentTheme}`,
 			...(react ? ['React'] : []),
 			...(chosen.length > 0 ? [chosen.join(', ')] : []),
 		].join(' · ');
@@ -325,6 +326,11 @@ async function customizeWordpress(
 			initialValue: options.react,
 		}),
 	);
+	return { ...options, shop, features, react };
+}
+
+// Asked every time, not only under Customize: the theme shapes the whole site, so a default nobody chose is a surprise.
+async function askParentTheme(options: WordpressApp['options']): Promise<WordpressApp['options']> {
 	const parentTheme = await ask(
 		p.text({
 			message:
@@ -336,8 +342,9 @@ async function customizeWordpress(
 					: 'Lowercase letters, digits and dashes',
 		}),
 	);
+	const { parentThemeFrom: _, ...rest } = options;
 	if ((await onWordpressOrg(parentTheme)) !== false) {
-		return { shop, features, react, parentTheme };
+		return { ...rest, parentTheme };
 	}
 	const parentThemeFrom = await ask(
 		p.text({
@@ -348,7 +355,7 @@ async function customizeWordpress(
 				/^https?:\/\/\S+$/.test(value ?? '') ? undefined : 'A link, starting with https://',
 		}),
 	);
-	return { shop, features, react, parentTheme, parentThemeFrom };
+	return { ...rest, parentTheme, parentThemeFrom };
 }
 
 async function askApp(apps: App[], existing?: App): Promise<App> {
@@ -400,7 +407,9 @@ async function askApp(apps: App[], existing?: App): Promise<App> {
 			kind,
 			framework: 'wordpress',
 			name,
-			options: existing?.framework === 'wordpress' ? existing.options : wordpressDefaults,
+			options: await askParentTheme(
+				existing?.framework === 'wordpress' ? existing.options : wordpressDefaults,
+			),
 		};
 	} else if (kind === 'frontend') {
 		const framework = await ask(
