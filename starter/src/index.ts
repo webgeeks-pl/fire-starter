@@ -354,6 +354,23 @@ async function checkName(
 	if (existsSync(join(teamSecretsClone(), name))) {
 		return `team-secrets already has a project called ${name}.`;
 	}
+	// A database keeps the password it was first started with, so a deleted project's volumes would lock the new one
+	// out of its own database.
+	const volumes = await run('docker', [
+		'volume',
+		'ls',
+		'--quiet',
+		'--filter',
+		`label=com.docker.compose.project=${name}`,
+	]);
+	// The output carries stderr too; Compose names its volumes <project>_<volume>, so that prefix drops any warnings.
+	const left =
+		volumes.code === 0
+			? volumes.output.split(/\s+/).filter((volume) => volume.startsWith(`${name}_`))
+			: [];
+	if (left.length > 0) {
+		return `Docker still has volumes from an earlier ${name} project. Remove them with: docker volume rm ${left.join(' ')}`;
+	}
 	return undefined;
 }
 
