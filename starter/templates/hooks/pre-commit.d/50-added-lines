@@ -8,8 +8,13 @@ added=$(git -c core.quotePath=false diff --cached -U0 --no-color --no-ext-diff -
 
 fail=0
 
+# Lockfiles are full of random base64 hashes that sometimes spell a key format by chance, and hook:allow can't stay
+# in a file the package manager rewrites. Nobody types a secret into one, so the secret scan skips them.
+scannable=$(printf '%s\n' "$added" \
+	| grep -vE '^([^:]*/)?(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lock|composer\.lock|packages\.lock\.json):[0-9]+:')
+
 # Well-known token formats, plus "password = something" style assignments.
-secrets=$(printf '%s\n' "$added" | grep -E \
+secrets=$(printf '%s\n' "$scannable" | grep -E \
 	-e '-----BEGIN [A-Z ]*PRIVATE KEY-----' \
 	-e 'AKIA[0-9A-Z]{16}' \
 	-e 'gh[pousr]_[A-Za-z0-9]{36}' \
@@ -22,7 +27,7 @@ secrets=$(printf '%s\n' "$added" | grep -E \
 	-e 'npm_[A-Za-z0-9]{36}' \
 	-e 'AGE-SECRET-KEY-1[0-9A-Z]{58}' \
 	-e 'AccountKey=[A-Za-z0-9+/=]{40,}')
-generic=$(printf '%s\n' "$added" | grep -iE \
+generic=$(printf '%s\n' "$scannable" | grep -iE \
 	-e '(password|passwd|secret|api_?key|access_?token|auth_?token|private_?key|client_?secret)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'@]*[^"'"'"'[:space:]]{8,}["'"'"']' \
 	-e '(^|[;"'"'"'[:space:]])(password|pwd)[[:space:]]*=[[:space:]]*[^;"'"'"'[:space:]{}$]{4,}' \
 	| grep -viE '(password|pwd)[[:space:]]*=[[:space:]]*(\$?\{|%|<)')
