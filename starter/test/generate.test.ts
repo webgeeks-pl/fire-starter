@@ -557,6 +557,21 @@ describe('auth', () => {
 	});
 });
 
+describe('git workflow doc', () => {
+	it('follows the branches the project has', () => {
+		const three = generate(answers()).render().get('docs/git-workflow.md')!;
+		expect(three).toContain('feature/x ──▶ dev ──▶ staging ──▶ production');
+		expect(three).toContain('`just promote staging` and\n  `just promote production`');
+
+		const two = generate(answers({ branches: ['dev', 'production'] }))
+			.render()
+			.get('docs/git-workflow.md')!;
+		expect(two).toContain('feature/x ──▶ dev ──▶ production\n');
+		expect(two).toContain('`just promote production`\n  opens a pull request');
+		expect(two).not.toContain('undefined');
+	});
+});
+
 describe('package managers', () => {
 	const render = (name: string) => generate(variants[name]!).render();
 	const pnpm = render('full example');

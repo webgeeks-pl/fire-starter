@@ -866,7 +866,9 @@ ${parts.join('\n')}
 }
 
 function gitWorkflow(ctx: Context): Doc {
-	const [dev, staging, production] = ctx.answers.branches;
+	const [dev, ...promoted] = ctx.answers.branches;
+	const named = promoted.map((branch) => `**${branch}**`).join(' and ');
+	const promote = promoted.map((branch) => `\`just promote ${branch}\``).join(' and\n  ');
 	return {
 		file: 'git-workflow.md',
 		title: 'Git workflow',
@@ -875,14 +877,18 @@ function gitWorkflow(ctx: Context): Doc {
 ## Branches
 
 \`\`\`
-feature/x ──▶ ${dev} ──▶ ${staging} ──▶ ${production}
+feature/x ──▶ ${ctx.answers.branches.join(' ──▶ ')}
 \`\`\`
 
 - **${dev}**: where work comes together. Small fixes can be committed here directly.
 - **feature branches**: anything bigger. Merge back with \`just merge feature/x\` (squashes it into one commit),
-  or open a pull request with \`just pr\` when you want a review or CI first.
-- **${staging}** and **${production}**: never committed to directly. \`just promote ${staging}\` and
-  \`just promote ${production}\` open a pull request, wait for CI and merge it, keeping each promotion as a merge commit.
+  or open a pull request with \`just pr\` when you want a review or CI first.${
+		promoted.length > 0
+			? `
+- ${named}: never committed to directly. ${promote}
+  ${promoted.length > 1 ? 'open a pull request, wait for CI and merge it' : 'opens a pull request, waits for CI and merges it'}, keeping each promotion as a merge commit.`
+			: ''
+  }
 
 ## Commit messages
 
